@@ -1,0 +1,6 @@
+{
+  "name": "DEV",
+  "description": "DEV — Gemini 4 Hydrogen AI chatbot with Google Stitch live theme studio and UI designer. Founded by Mr. R Mahaddev.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

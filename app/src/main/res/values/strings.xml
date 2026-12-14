@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">DEV</string>
+    <string name="founder_label">Founded by Mr. R Mahaddev</string>
+    <string name="founder_name">Mr. R Mahaddev</string>
+    <string name="app_tagline">Quantum &amp; Logic AI • Google Stitch Studio</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_stitch">Stitch</string>
+    <string name="nav_themes">Custom UI</string>
+    <string name="chat_input_placeholder">Ask DEV — Quantum, Logic, or Stitch…</string>
+    <string name="stitch_input_placeholder">Describe a mobile UI screen for Stitch Studio…</string>
+    <string name="theme_prompt_placeholder">Describe a mood, brand, or color vibe…</string>
+    <string name="new_chat">New Chat</string>
+    <string name="thinking_depth">Thinking Depth</string>
+    <string name="copy_success">Copied to clipboard</string>
+    <string name="open_google_stitch">Open Google Stitch</string>
+</resources>
