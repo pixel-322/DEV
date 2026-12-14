@@ -1,0 +1,123 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 254
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatSession(data) {
+      return data.keys().hasAll(['title', 'thinkingDepth', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'thinkingDepth', 'messageCount', 'lastMessagePreview', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.thinkingDepth in ['LOW', 'MEDIUM', 'HIGH']
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 5000
+        && isOptionalString(data, 'lastMessagePreview', 300)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['role', 'content', 'usedFallbackModel', 'createdAt'])
+        && data.keys().hasOnly([
+          'role', 'content', 'attachmentName', 'attachmentMimeType',
+          'groundingSourcesJson', 'usedFallbackModel', 'createdAt'
+        ])
+        && data.role in ['user', 'model']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 60000
+        && isOptionalString(data, 'attachmentName', 255)
+        && isOptionalString(data, 'attachmentMimeType', 128)
+        && isOptionalString(data, 'groundingSourcesJson', 16000)
+        && data.usedFallbackModel is bool
+        && isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCustomTheme(data) {
+      return data.keys().hasAll([
+          'name', 'tagline', 'paletteJson', 'fontPreset',
+          'cornerStyle', 'bubbleStyle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'tagline', 'paletteJson', 'fontPreset',
+          'cornerStyle', 'bubbleStyle', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.tagline is string && data.tagline.size() <= 140
+        && data.paletteJson is string && data.paletteJson.size() >= 2 && data.paletteJson.size() <= 4000
+        && data.fontPreset in ['SPACE_GROTESK', 'PLUS_JAKARTA', 'INSTRUMENT_SERIF', 'JETBRAINS_MONO']
+        && data.cornerStyle in ['SHARP', 'BALANCED', 'PILL']
+        && data.bubbleStyle in ['GLASS', 'SOLID', 'MINIMAL']
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidUserProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId);
+
+      match /chats/{chatId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidChatSession(request.resource.data);
+        allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'thinkingDepth', 'messageCount', 'lastMessagePreview', 'updatedAt'
+          ])
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isValidChatSession(request.resource.data);
+        allow delete: if isOwner(userId);
+
+        match /messages/{messageId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidChatMessage(request.resource.data);
+          allow update: if false;
+          allow delete: if isOwner(userId);
+        }
+      }
+
+      match /customThemes/{themeId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidCustomTheme(request.resource.data);
+        allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'tagline', 'paletteJson', 'fontPreset', 'cornerStyle', 'bubbleStyle', 'updatedAt'
+          ])
+          && request.resource.data.createdAt == resource.data.createdAt
+          && isValidCustomTheme(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

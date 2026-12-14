@@ -11,10 +11,15 @@ import com.example.data.local.DevRepository
 import com.example.ui.theme.BuiltInThemes
 import com.example.ui.theme.ChatBubbleStyle
 import com.example.ui.theme.DevThemeSpec
+import com.example.ui.theme.LiveColorRole
+import com.example.ui.theme.SurfaceTonePreset
 import com.example.ui.theme.ThemeCornerStyle
 import com.example.ui.theme.ThemeFontPreset
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.ThemePaletteTokens
 import com.example.ui.theme.ThemeTokenCodec
+import com.example.ui.theme.autoContrastOnHex
+import com.example.ui.theme.deriveSurfaceLadder
 import com.example.ui.theme.normalizeHex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -62,11 +67,20 @@ class ThemeViewModel(
         .map { it.fontScale }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.example.ui.theme.FontScalePreset.STANDARD)
 
+    private val _liveDraftTheme = MutableStateFlow<DevThemeSpec?>(null)
+    val isLiveDraftActive: StateFlow<Boolean> = _liveDraftTheme
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _surfaceContrast = MutableStateFlow(1.0f)
+    val surfaceContrast: StateFlow<Float> = _surfaceContrast.asStateFlow()
+
     val activeTheme: StateFlow<DevThemeSpec> = combine(
         repository.allThemes,
-        repository.userPreferences
-    ) { themes, prefs ->
-        themes.firstOrNull { it.id == prefs.activeThemeId } ?: BuiltInThemes.OBSIDIAN_MONO
+        repository.userPreferences,
+        _liveDraftTheme
+    ) { themes, prefs, draft ->
+        draft ?: (themes.firstOrNull { it.id == prefs.activeThemeId } ?: BuiltInThemes.OBSIDIAN_MONO)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BuiltInThemes.OBSIDIAN_MONO)
 
     private val _themePrompt = MutableStateFlow("")
@@ -90,9 +104,116 @@ class ThemeViewModel(
     }
 
     fun selectTheme(themeId: String) {
+        _liveDraftTheme.value = null
+        _surfaceContrast.value = 1.0f
         viewModelScope.launch {
             repository.setActiveThemeId(themeId)
         }
+    }
+
+    private fun editLiveDraft(transform: (DevThemeSpec) -> DevThemeSpec) {
+        val current = _liveDraftTheme.value ?: activeTheme.value
+        _liveDraftTheme.value = transform(current)
+    }
+
+    fun updateLiveColor(role: LiveColorRole, hex: String, isDark: Boolean) {
+        editLiveDraft { spec ->
+            val targetTokens = if (isDark) spec.dark else spec.light
+            val updatedTokens = updatePaletteToken(targetTokens, role, hex)
+            if (isDark) spec.copy(dark = updatedTokens) else spec.copy(light = updatedTokens)
+        }
+    }
+
+    fun applyLiveSurfaceTone(preset: SurfaceTonePreset) {
+        _surfaceContrast.value = 1.0f
+        editLiveDraft { spec ->
+            if (preset.isDark) {
+                spec.copy(
+                    dark = spec.dark.copy(
+                        backgroundHex = preset.backgroundHex,
+                        surfaceHex = preset.surfaceHex,
+                        surfaceElevatedHex = preset.surfaceElevatedHex,
+                        borderHex = preset.borderHex,
+                        foregroundHex = preset.foregroundHex,
+                        mutedForegroundHex = preset.mutedForegroundHex
+                    )
+                )
+            } else {
+                spec.copy(
+                    light = spec.light.copy(
+                        backgroundHex = preset.backgroundHex,
+                        surfaceHex = preset.surfaceHex,
+                        surfaceElevatedHex = preset.surfaceElevatedHex,
+                        borderHex = preset.borderHex,
+                        foregroundHex = preset.foregroundHex,
+                        mutedForegroundHex = preset.mutedForegroundHex
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateLiveSurfaceContrast(boost: Float, isDark: Boolean) {
+        val clamped = boost.coerceIn(0.4f, 1.8f)
+        _surfaceContrast.value = clamped
+        editLiveDraft { spec ->
+            val currentTokens = if (isDark) spec.dark else spec.light
+            val adjusted = deriveSurfaceLadder(currentTokens.backgroundHex, isDark, clamped)(currentTokens)
+            if (isDark) spec.copy(dark = adjusted) else spec.copy(light = adjusted)
+        }
+    }
+
+    fun updateLiveFont(preset: ThemeFontPreset) {
+        editLiveDraft { it.copy(fontPreset = preset) }
+    }
+
+    fun updateLiveCornerStyle(style: ThemeCornerStyle) {
+        editLiveDraft { it.copy(cornerStyle = style) }
+    }
+
+    fun updateLiveBubbleStyle(style: ChatBubbleStyle) {
+        editLiveDraft { it.copy(bubbleStyle = style) }
+    }
+
+    fun discardLiveDraft() {
+        _liveDraftTheme.value = null
+        _surfaceContrast.value = 1.0f
+    }
+
+    fun saveLiveDraftAsTheme(name: String): String {
+        val draft = _liveDraftTheme.value ?: activeTheme.value
+        val finalName = name.trim().ifBlank { "${draft.name.removeSuffix(" Remix")} Live" }
+        val savedSpec = draft.copy(
+            id = "stitch_live_${System.currentTimeMillis()}",
+            name = finalName,
+            tagline = "Tuned live in Stitch Theme Studio",
+            isBuiltIn = false,
+            createdAt = System.currentTimeMillis()
+        )
+        _liveDraftTheme.value = null
+        _surfaceContrast.value = 1.0f
+        viewModelScope.launch {
+            repository.saveCustomTheme(savedSpec)
+            repository.setActiveThemeId(savedSpec.id)
+        }
+        return finalName
+    }
+
+    private fun updatePaletteToken(
+        tokens: ThemePaletteTokens,
+        role: LiveColorRole,
+        rawHex: String
+    ): ThemePaletteTokens = when (role) {
+        LiveColorRole.PRIMARY -> {
+            val norm = normalizeHex(rawHex, tokens.primaryHex)
+            tokens.copy(primaryHex = norm, onPrimaryHex = autoContrastOnHex(norm))
+        }
+        LiveColorRole.ACCENT -> tokens.copy(accentHex = normalizeHex(rawHex, tokens.accentHex))
+        LiveColorRole.SECONDARY -> tokens.copy(secondaryHex = normalizeHex(rawHex, tokens.secondaryHex))
+        LiveColorRole.BACKGROUND -> tokens.copy(backgroundHex = normalizeHex(rawHex, tokens.backgroundHex))
+        LiveColorRole.SURFACE -> tokens.copy(surfaceHex = normalizeHex(rawHex, tokens.surfaceHex))
+        LiveColorRole.SURFACE_ELEVATED -> tokens.copy(surfaceElevatedHex = normalizeHex(rawHex, tokens.surfaceElevatedHex))
+        LiveColorRole.BORDER -> tokens.copy(borderHex = normalizeHex(rawHex, tokens.borderHex))
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -147,6 +268,8 @@ class ThemeViewModel(
                     referenceImage = refBitmap
                 )
                 repository.saveCustomTheme(result.themeSpec)
+                _liveDraftTheme.value = null
+                _surfaceContrast.value = 1.0f
                 repository.setActiveThemeId(result.themeSpec.id)
                 _themePrompt.value = ""
                 _inspirationImage.value = null

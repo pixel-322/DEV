@@ -11,6 +11,7 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class ThemeFontPreset(val label: String, val cssFamily: String) {
+    DEV_OBSIDIAN("Mulish + Instrument", "'Mulish', 'Instrument Sans', sans-serif"),
     SPACE_GROTESK("Space Grotesk", "'Space Grotesk', 'Plus Jakarta Sans', sans-serif"),
     PLUS_JAKARTA("Plus Jakarta Sans", "'Plus Jakarta Sans', system-ui, sans-serif"),
     INSTRUMENT_SERIF("Instrument Serif", "'Instrument Serif', Georgia, serif"),
@@ -73,9 +74,9 @@ data class DevThemeSpec(
     val isBuiltIn: Boolean,
     val dark: ThemePaletteTokens,
     val light: ThemePaletteTokens,
-    val fontPreset: ThemeFontPreset = ThemeFontPreset.SPACE_GROTESK,
+    val fontPreset: ThemeFontPreset = ThemeFontPreset.DEV_OBSIDIAN,
     val cornerStyle: ThemeCornerStyle = ThemeCornerStyle.BALANCED,
-    val bubbleStyle: ChatBubbleStyle = ChatBubbleStyle.GLASS,
+    val bubbleStyle: ChatBubbleStyle = ChatBubbleStyle.MINIMAL,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -106,39 +107,160 @@ fun normalizeHex(hex: String, fallback: String): String {
     }
 }
 
+enum class LiveColorRole(val label: String, val cssVar: String) {
+    PRIMARY("Primary", "--primary"),
+    ACCENT("Accent", "--accent"),
+    SECONDARY("Secondary", "--secondary"),
+    BACKGROUND("Canvas", "--background"),
+    SURFACE("Surface", "--surface"),
+    SURFACE_ELEVATED("Elevated", "--surface-elevated"),
+    BORDER("Border", "--border")
+}
+
+data class SurfaceTonePreset(
+    val id: String,
+    val label: String,
+    val isDark: Boolean,
+    val backgroundHex: String,
+    val surfaceHex: String,
+    val surfaceElevatedHex: String,
+    val borderHex: String,
+    val foregroundHex: String,
+    val mutedForegroundHex: String
+)
+
+object SurfaceTonePresets {
+    val DARK = listOf(
+        SurfaceTonePreset("obsidian", "Dev Obsidian", true, "#0C0E12", "#16191F", "#22262F", "#383E4A", "#ECEEF4", "#A4ACB9"),
+        SurfaceTonePreset("pitch", "Pitch Void", true, "#050507", "#101014", "#19191F", "#27272E", "#F4F4F5", "#8E8E98"),
+        SurfaceTonePreset("midnight", "Midnight", true, "#070B14", "#101726", "#182236", "#25334D", "#F1F5F9", "#94A3B8"),
+        SurfaceTonePreset("espresso", "Warm Ink", true, "#12100E", "#1C1815", "#27221E", "#38302A", "#F5F0E6", "#B3A89A"),
+        SurfaceTonePreset("forest", "Pine Noir", true, "#080D0A", "#101914", "#18251E", "#26382E", "#F2F7F4", "#94A89C"),
+        SurfaceTonePreset("graphite", "Graphite", true, "#141416", "#1E1E22", "#29292F", "#3A3A42", "#FAFAFA", "#A1A1AA")
+    )
+
+    val LIGHT = listOf(
+        SurfaceTonePreset("porcelain", "Porcelain", false, "#F4F4F5", "#FFFFFF", "#E4E4E7", "#D4D4D8", "#09090B", "#52525B"),
+        SurfaceTonePreset("alabaster", "Alabaster", false, "#F8F4EC", "#FFFDF9", "#EFE8DC", "#DDD4C5", "#1C1917", "#57534E"),
+        SurfaceTonePreset("ice", "Cool Slate", false, "#F1F5F9", "#FFFFFF", "#E2E8F0", "#CBD5E1", "#0F172A", "#475569"),
+        SurfaceTonePreset("sage", "Mist Sage", false, "#F3F7F4", "#FFFFFF", "#E4EDE6", "#CAD9CE", "#111A14", "#4A5C50")
+    )
+}
+
+data class HslColor(val hue: Float, val saturation: Float, val lightness: Float)
+
+fun hexToHsl(hex: String): HslColor {
+    val color = parseHexColor(hex, Color(0xFFE4E4E7))
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val l = (max + min) / 2f
+    val s = if (delta == 0f) 0f else delta / (1f - kotlin.math.abs(2f * l - 1f))
+    val h = when {
+        delta == 0f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    return HslColor(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+fun hslToHex(hue: Float, saturation: Float, lightness: Float): String {
+    val h = ((hue % 360f) + 360f) % 360f
+    val s = saturation.coerceIn(0f, 1f)
+    val l = lightness.coerceIn(0f, 1f)
+    val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val r = ((r1 + m) * 255f).toInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f).toInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f).toInt().coerceIn(0, 255)
+    return String.format("#%02X%02X%02X", r, g, b)
+}
+
+fun autoContrastOnHex(bgHex: String): String {
+    val c = parseHexColor(bgHex, Color.Black)
+    val luminance = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+    return if (luminance > 0.56f) "#09090B" else "#FAFAFA"
+}
+
+fun deriveSurfaceLadder(
+    baseBgHex: String,
+    isDark: Boolean,
+    contrastBoost: Float
+): ThemePaletteTokens.() -> ThemePaletteTokens = {
+    val hsl = hexToHsl(baseBgHex)
+    val step = contrastBoost.coerceIn(0.4f, 1.8f)
+    if (isDark) {
+        val bgL = hsl.lightness.coerceIn(0.01f, 0.14f)
+        val surfL = (bgL + 0.045f * step).coerceIn(0.04f, 0.24f)
+        val elevL = (surfL + 0.055f * step).coerceIn(0.08f, 0.34f)
+        val borderL = (elevL + 0.07f * step).coerceIn(0.14f, 0.44f)
+        copy(
+            backgroundHex = hslToHex(hsl.hue, hsl.saturation, bgL),
+            surfaceHex = hslToHex(hsl.hue, (hsl.saturation * 0.95f).coerceIn(0f, 1f), surfL),
+            surfaceElevatedHex = hslToHex(hsl.hue, (hsl.saturation * 0.90f).coerceIn(0f, 1f), elevL),
+            borderHex = hslToHex(hsl.hue, (hsl.saturation * 0.80f).coerceIn(0f, 1f), borderL)
+        )
+    } else {
+        val bgL = hsl.lightness.coerceIn(0.88f, 0.98f)
+        val surfL = (bgL + 0.04f).coerceIn(0.95f, 1.0f)
+        val elevL = (bgL - 0.055f * step).coerceIn(0.76f, 0.94f)
+        val borderL = (elevL - 0.08f * step).coerceIn(0.64f, 0.88f)
+        copy(
+            backgroundHex = hslToHex(hsl.hue, hsl.saturation, bgL),
+            surfaceHex = hslToHex(hsl.hue, (hsl.saturation * 0.5f).coerceIn(0f, 1f), surfL),
+            surfaceElevatedHex = hslToHex(hsl.hue, (hsl.saturation * 0.9f).coerceIn(0f, 1f), elevL),
+            borderHex = hslToHex(hsl.hue, (hsl.saturation * 0.85f).coerceIn(0f, 1f), borderL)
+        )
+    }
+}
+
+
 object BuiltInThemes {
     val OBSIDIAN_MONO = DevThemeSpec(
         id = "obsidian_mono",
-        name = "Obsidian Mono",
-        tagline = "Pitch black canvas with titanium & slate grey",
+        name = "Dev AI Obsidian",
+        tagline = "Deep obsidian surfaces with ice-cobalt & amber accents",
         isBuiltIn = true,
         dark = ThemePaletteTokens(
-            backgroundHex = "#050507",
-            surfaceHex = "#101014",
-            surfaceElevatedHex = "#19191F",
-            primaryHex = "#E4E4E7",
-            onPrimaryHex = "#09090B",
-            secondaryHex = "#A1A1AA",
-            accentHex = "#D4D4D8",
-            foregroundHex = "#F4F4F5",
-            mutedForegroundHex = "#8E8E98",
-            borderHex = "#27272E"
+            backgroundHex = "#0C0E12",
+            surfaceHex = "#16191F",
+            surfaceElevatedHex = "#22262F",
+            primaryHex = "#B5CFFF",
+            onPrimaryHex = "#003061",
+            secondaryHex = "#B8C7E5",
+            accentHex = "#FBC65E",
+            foregroundHex = "#ECEEF4",
+            mutedForegroundHex = "#A4ACB9",
+            borderHex = "#383E4A"
         ),
         light = ThemePaletteTokens(
-            backgroundHex = "#F4F4F5",
+            backgroundHex = "#F7F8FA",
             surfaceHex = "#FFFFFF",
-            surfaceElevatedHex = "#E4E4E7",
-            primaryHex = "#18181B",
-            onPrimaryHex = "#FAFAFA",
-            secondaryHex = "#52525B",
-            accentHex = "#3F3F46",
-            foregroundHex = "#09090B",
-            mutedForegroundHex = "#52525B",
-            borderHex = "#D4D4D8"
+            surfaceElevatedHex = "#ECEEF2",
+            primaryHex = "#315F9D",
+            onPrimaryHex = "#FFFFFF",
+            secondaryHex = "#4A5E7C",
+            accentHex = "#9A6700",
+            foregroundHex = "#111317",
+            mutedForegroundHex = "#525660",
+            borderHex = "#D2D6DE"
         ),
-        fontPreset = ThemeFontPreset.SPACE_GROTESK,
+        fontPreset = ThemeFontPreset.DEV_OBSIDIAN,
         cornerStyle = ThemeCornerStyle.BALANCED,
-        bubbleStyle = ChatBubbleStyle.GLASS
+        bubbleStyle = ChatBubbleStyle.MINIMAL
     )
 
     val GRAPHITE_MATTE = DevThemeSpec(

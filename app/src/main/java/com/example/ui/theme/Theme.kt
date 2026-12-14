@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
@@ -28,13 +29,17 @@ data class DevThemeExtras(
     val isDark: Boolean,
     val activeTokens: ThemePaletteTokens,
     val accentGlow: Color,
+    val surfaceDim: Color,
+    val surfaceDrawer: Color,
     val surfaceElevated: Color,
+    val surfaceHighest: Color,
     val borderHairline: Color,
+    val outlineMuted: Color,
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val fontScale: FontScalePreset = FontScalePreset.STANDARD,
     val animatedCardRadius: Dp = ThemeCornerStyle.BALANCED.cardRadius,
     val animatedBubbleRadius: Dp = ThemeCornerStyle.BALANCED.bubbleRadius,
-    val monoFont: FontFamily = JetBrainsMonoFamily
+    val monoFont: FontFamily = SourceCodeProFamily
 )
 
 val LocalDevThemeExtras = staticCompositionLocalOf {
@@ -42,9 +47,13 @@ val LocalDevThemeExtras = staticCompositionLocalOf {
         spec = BuiltInThemes.OBSIDIAN_MONO,
         isDark = true,
         activeTokens = BuiltInThemes.OBSIDIAN_MONO.dark,
-        accentGlow = Color(0xFFD4D4D8),
-        surfaceElevated = Color(0xFF19191F),
-        borderHairline = Color(0xFF27272E)
+        accentGlow = Color(0xFFFBC65E),
+        surfaceDim = Color(0xFF0C0E12),
+        surfaceDrawer = Color(0xFF1A1C20),
+        surfaceElevated = Color(0xFF282A2E),
+        surfaceHighest = Color(0xFF333539),
+        borderHairline = Color(0xFF424750),
+        outlineMuted = Color(0xFF8D919B)
     )
 }
 
@@ -64,18 +73,24 @@ fun DevTheme(
     }
 
     val tokens = if (useDark) themeSpec.dark else themeSpec.light
-    val animSpec = tween<Color>(durationMillis = 320)
+    val animSpec = tween<Color>(durationMillis = 120)
 
-    val background by animateColorAsState(parseHexColor(tokens.backgroundHex, Color(0xFF050507)), animSpec, label = "bg")
-    val surface by animateColorAsState(parseHexColor(tokens.surfaceHex, Color(0xFF101014)), animSpec, label = "surface")
-    val surfaceElevated by animateColorAsState(parseHexColor(tokens.surfaceElevatedHex, Color(0xFF19191F)), animSpec, label = "surfaceElev")
-    val primary by animateColorAsState(parseHexColor(tokens.primaryHex, Color(0xFFE4E4E7)), animSpec, label = "primary")
-    val onPrimary by animateColorAsState(parseHexColor(tokens.onPrimaryHex, Color(0xFF09090B)), animSpec, label = "onPrimary")
-    val secondary by animateColorAsState(parseHexColor(tokens.secondaryHex, Color(0xFFA1A1AA)), animSpec, label = "secondary")
-    val accent by animateColorAsState(parseHexColor(tokens.accentHex, Color(0xFFD4D4D8)), animSpec, label = "accent")
-    val foreground by animateColorAsState(parseHexColor(tokens.foregroundHex, Color(0xFFF4F4F5)), animSpec, label = "fg")
-    val mutedForeground by animateColorAsState(parseHexColor(tokens.mutedForegroundHex, Color(0xFF8E8E98)), animSpec, label = "mutedFg")
-    val border by animateColorAsState(parseHexColor(tokens.borderHex, Color(0xFF27272E)), animSpec, label = "border")
+    val background by animateColorAsState(parseHexColor(tokens.backgroundHex, Color(0xFF111317)), animSpec, label = "bg")
+    val surface by animateColorAsState(parseHexColor(tokens.surfaceHex, Color(0xFF1E2024)), animSpec, label = "surface")
+    val surfaceElevated by animateColorAsState(parseHexColor(tokens.surfaceElevatedHex, Color(0xFF282A2E)), animSpec, label = "surfaceElev")
+    val primary by animateColorAsState(parseHexColor(tokens.primaryHex, Color(0xFFB5CFFF)), animSpec, label = "primary")
+    val onPrimary by animateColorAsState(parseHexColor(tokens.onPrimaryHex, Color(0xFF003061)), animSpec, label = "onPrimary")
+    val secondary by animateColorAsState(parseHexColor(tokens.secondaryHex, Color(0xFFB8C7E5)), animSpec, label = "secondary")
+    val accent by animateColorAsState(parseHexColor(tokens.accentHex, Color(0xFFFBC65E)), animSpec, label = "accent")
+    val foreground by animateColorAsState(parseHexColor(tokens.foregroundHex, Color(0xFFE2E2E8)), animSpec, label = "fg")
+    val mutedForeground by animateColorAsState(parseHexColor(tokens.mutedForegroundHex, Color(0xFFC3C6D1)), animSpec, label = "mutedFg")
+    val border by animateColorAsState(parseHexColor(tokens.borderHex, Color(0xFF424750)), animSpec, label = "border")
+
+    // Exact Dev AI Obsidian tonal ladder (dynamically derived when user switches to custom palettes)
+    val surfaceDim = if (useDark) lerp(background, Color.Black, 0.28f) else lerp(background, Color.White, 0.5f)
+    val surfaceDrawer = if (useDark) lerp(background, surface, 0.72f) else lerp(background, surface, 0.55f)
+    val surfaceHighest = if (useDark) lerp(surfaceElevated, Color.White, 0.06f) else lerp(surfaceElevated, Color.Black, 0.05f)
+    val outlineMuted = if (useDark) lerp(mutedForeground, border, 0.45f) else lerp(mutedForeground, border, 0.35f)
 
     val cardRadius by animateDpAsState(
         targetValue = themeSpec.cornerStyle.cardRadius,
@@ -92,15 +107,15 @@ fun DevTheme(
         darkColorScheme(
             primary = primary,
             onPrimary = onPrimary,
-            primaryContainer = primary.copy(alpha = 0.14f),
+            primaryContainer = lerp(primary, background, 0.72f),
             onPrimaryContainer = primary,
             secondary = secondary,
-            onSecondary = background,
-            secondaryContainer = secondary.copy(alpha = 0.16f),
-            onSecondaryContainer = secondary,
+            onSecondary = Color(0xFF223148),
+            secondaryContainer = Color(0xFF384760),
+            onSecondaryContainer = Color(0xFFA6B6D3),
             tertiary = accent,
-            onTertiary = background,
-            tertiaryContainer = accent.copy(alpha = 0.16f),
+            onTertiary = Color(0xFF412D00),
+            tertiaryContainer = lerp(accent, background, 0.76f),
             onTertiaryContainer = accent,
             background = background,
             onBackground = foreground,
@@ -108,27 +123,27 @@ fun DevTheme(
             onSurface = foreground,
             surfaceVariant = surfaceElevated,
             onSurfaceVariant = mutedForeground,
-            surfaceContainerLowest = background,
-            surfaceContainerLow = surface,
-            surfaceContainer = surfaceElevated,
+            surfaceContainerLowest = surfaceDim,
+            surfaceContainerLow = surfaceDrawer,
+            surfaceContainer = surface,
             surfaceContainerHigh = surfaceElevated,
-            surfaceContainerHighest = border,
-            outline = border,
-            outlineVariant = border.copy(alpha = 0.65f),
-            error = Color(0xFFF87171),
-            onError = Color(0xFF2A0909),
-            errorContainer = Color(0xFF2B1315),
-            onErrorContainer = Color(0xFFFECACA)
+            surfaceContainerHighest = surfaceHighest,
+            outline = outlineMuted,
+            outlineVariant = border,
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6)
         )
     } else {
         lightColorScheme(
             primary = primary,
             onPrimary = onPrimary,
-            primaryContainer = primary.copy(alpha = 0.10f),
+            primaryContainer = primary.copy(alpha = 0.12f),
             onPrimaryContainer = primary,
             secondary = secondary,
             onSecondary = Color.White,
-            secondaryContainer = secondary.copy(alpha = 0.12f),
+            secondaryContainer = secondary.copy(alpha = 0.14f),
             onSecondaryContainer = secondary,
             tertiary = accent,
             onTertiary = Color.White,
@@ -143,14 +158,14 @@ fun DevTheme(
             surfaceContainerLowest = surface,
             surfaceContainerLow = background,
             surfaceContainer = surfaceElevated,
-            surfaceContainerHigh = surfaceElevated,
+            surfaceContainerHigh = surfaceHighest,
             surfaceContainerHighest = border,
-            outline = border,
-            outlineVariant = border.copy(alpha = 0.65f),
-            error = Color(0xFFDC2626),
+            outline = outlineMuted,
+            outlineVariant = border,
+            error = Color(0xFFBA1A1A),
             onError = Color.White,
-            errorContainer = Color(0xFFFEE2E2),
-            onErrorContainer = Color(0xFF7F1D1D)
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002)
         )
     }
 
@@ -173,17 +188,24 @@ fun DevTheme(
         }
     }
 
+    val monoFont = if (themeSpec.fontPreset == ThemeFontPreset.JETBRAINS_MONO) JetBrainsMonoFamily else SourceCodeProFamily
+
     val extras = DevThemeExtras(
         spec = themeSpec,
         isDark = useDark,
         activeTokens = tokens,
         accentGlow = accent,
+        surfaceDim = surfaceDim,
+        surfaceDrawer = surfaceDrawer,
         surfaceElevated = surfaceElevated,
+        surfaceHighest = surfaceHighest,
         borderHairline = border,
+        outlineMuted = outlineMuted,
         uiDensity = uiDensity,
         fontScale = fontScale,
         animatedCardRadius = cardRadius,
-        animatedBubbleRadius = bubbleRadius
+        animatedBubbleRadius = bubbleRadius,
+        monoFont = monoFont
     )
 
     CompositionLocalProvider(LocalDevThemeExtras provides extras) {

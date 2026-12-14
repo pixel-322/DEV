@@ -6,10 +6,17 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiModelEngine
+import com.example.ai.DocumentLoadResult
+import com.example.ai.DocumentLoaderUtil
 import com.example.ai.HydrogenAiService
 import com.example.ai.ImageLoaderUtil
+import com.example.ai.PreparedDocument
+import com.example.ai.ReasoningDomain
+import com.example.data.cloud.GroundingSourceCodec
 import com.example.data.local.ChatMessageEntity
-import com.example.data.local.ChatSessionEntity
+import com.example.data.local.ChatSearchResult
+import com.example.data.local.ChatSearchScope
 import com.example.data.local.DevRepository
 import com.example.data.local.HydrogenThinkingDepth
 import com.google.firebase.ai.type.content
@@ -21,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -42,14 +50,47 @@ data class PendingAttachment(
     val persistedPath: String
 )
 
+sealed interface SemanticSearchState {
+    data object Idle : SemanticSearchState
+    data object Searching : SemanticSearchState
+    data class Results(val query: String, val items: List<ChatSearchResult>) : SemanticSearchState
+    data class Error(val message: String) : SemanticSearchState
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val repository: DevRepository,
     private val aiService: HydrogenAiService
 ) : ViewModel() {
 
-    val sessions: StateFlow<List<ChatSessionEntity>> = repository.sessions
+    private val _librarySearchQuery = MutableStateFlow("")
+    val librarySearchQuery: StateFlow<String> = _librarySearchQuery.asStateFlow()
+
+    private val _librarySearchScope = MutableStateFlow(ChatSearchScope.ALL)
+    val librarySearchScope: StateFlow<ChatSearchScope> = _librarySearchScope.asStateFlow()
+
+    val searchResults: StateFlow<List<ChatSearchResult>> = combine(
+        _librarySearchQuery,
+        _librarySearchScope
+    ) { query, scope -> query to scope }
+        .flatMapLatest { (query, scope) -> repository.observeChatSearchResults(query, scope) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _semanticSearchState = MutableStateFlow<SemanticSearchState>(SemanticSearchState.Idle)
+    val semanticSearchState: StateFlow<SemanticSearchState> = _semanticSearchState.asStateFlow()
+
+    private val _drawerSearchQuery = MutableStateFlow("")
+    val drawerSearchQuery: StateFlow<String> = _drawerSearchQuery.asStateFlow()
+
+    val drawerSearchResults: StateFlow<List<ChatSearchResult>> = _drawerSearchQuery
+        .flatMapLatest { query -> repository.observeChatSearchResults(query, ChatSearchScope.ALL) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _highlightedMessageId = MutableStateFlow<Long?>(null)
+    val highlightedMessageId: StateFlow<Long?> = _highlightedMessageId.asStateFlow()
+
+    private val _isInitialized = MutableStateFlow(false)
+    val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
     private val _activeSessionId = MutableStateFlow<Long?>(null)
     val activeSessionId: StateFlow<Long?> = _activeSessionId.asStateFlow()
@@ -63,11 +104,14 @@ class ChatViewModel(
     private val _thinkingDepth = MutableStateFlow(HydrogenThinkingDepth.LOW)
     val thinkingDepth: StateFlow<HydrogenThinkingDepth> = _thinkingDepth.asStateFlow()
 
-    private val _reasoningDomain = MutableStateFlow(com.example.ai.ReasoningDomain.GENERAL)
-    val reasoningDomain: StateFlow<com.example.ai.ReasoningDomain> = _reasoningDomain.asStateFlow()
+    private val _reasoningDomain = MutableStateFlow(ReasoningDomain.GENERAL)
+    val reasoningDomain: StateFlow<ReasoningDomain> = _reasoningDomain.asStateFlow()
 
-    private val _modelEngine = MutableStateFlow(com.example.ai.AiModelEngine.HYDROGEN_4)
-    val modelEngine: StateFlow<com.example.ai.AiModelEngine> = _modelEngine.asStateFlow()
+    private val _modelEngine = MutableStateFlow(AiModelEngine.HYDROGEN_4)
+    val modelEngine: StateFlow<AiModelEngine> = _modelEngine.asStateFlow()
+
+    private val _webSearchEnabled = MutableStateFlow(false)
+    val webSearchEnabled: StateFlow<Boolean> = _webSearchEnabled.asStateFlow()
 
     private val _streamState = MutableStateFlow<ChatStreamState>(ChatStreamState.Idle)
     val streamState: StateFlow<ChatStreamState> = _streamState.asStateFlow()
@@ -75,52 +119,167 @@ class ChatViewModel(
     private val _pendingAttachment = MutableStateFlow<PendingAttachment?>(null)
     val pendingAttachment: StateFlow<PendingAttachment?> = _pendingAttachment.asStateFlow()
 
+    private val _pendingDocument = MutableStateFlow<PreparedDocument?>(null)
+    val pendingDocument: StateFlow<PreparedDocument?> = _pendingDocument.asStateFlow()
+
     private val _inputText = MutableStateFlow("")
     val inputText: StateFlow<String> = _inputText.asStateFlow()
 
     private var activeGenerationJob: Job? = null
+    private var semanticSearchJob: Job? = null
 
     init {
         viewModelScope.launch {
-            val prefs = repository.userPreferences.first()
-            _thinkingDepth.value = prefs.defaultThinkingDepth
-            val existingSessions = repository.sessions.first()
-            if (existingSessions.isNotEmpty()) {
-                val latest = existingSessions.first()
-                _activeSessionId.value = latest.id
-                _thinkingDepth.value = runCatching {
-                    HydrogenThinkingDepth.valueOf(latest.thinkingDepth)
-                }.getOrDefault(prefs.defaultThinkingDepth)
+            try {
+                val prefs = repository.userPreferences.first()
+                _thinkingDepth.value = prefs.defaultThinkingDepth
+                val existingSessions = repository.sessions.first()
+                if (existingSessions.isNotEmpty()) {
+                    val latest = existingSessions.first()
+                    _activeSessionId.value = latest.id
+                    _thinkingDepth.value = runCatching {
+                        HydrogenThinkingDepth.valueOf(latest.thinkingDepth)
+                    }.getOrDefault(prefs.defaultThinkingDepth)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Initial session restore failed", e)
+            } finally {
+                _isInitialized.value = true
             }
         }
+    }
+
+    fun onLibrarySearchChanged(query: String) {
+        _librarySearchQuery.value = query
+        if (query.isBlank() && _semanticSearchState.value !is SemanticSearchState.Idle) {
+            clearSemanticSearch()
+        }
+    }
+
+    fun onLibrarySearchScopeChanged(scope: ChatSearchScope) {
+        _librarySearchScope.value = scope
+        clearSemanticSearch()
+    }
+
+    fun runSemanticSearch() {
+        val query = _librarySearchQuery.value.trim()
+        if (query.isBlank()) return
+        semanticSearchJob?.cancel()
+        semanticSearchJob = viewModelScope.launch {
+            _semanticSearchState.value = SemanticSearchState.Searching
+            try {
+                val sessionsWithDigest = repository.getSessionsWithPreviewForSemanticSearch()
+                if (sessionsWithDigest.isEmpty()) {
+                    _semanticSearchState.value = SemanticSearchState.Results(query, emptyList())
+                    return@launch
+                }
+                val summaryById = sessionsWithDigest.associate { it.first.id to it.first }
+                val matches = aiService.semanticSearchSessions(
+                    query = query,
+                    sessionDigests = sessionsWithDigest.map { it.first.id to it.second }
+                )
+                val ranked = matches.mapNotNull { m ->
+                    val summary = summaryById[m.sessionId] ?: return@mapNotNull null
+                    ChatSearchResult(
+                        summary = summary,
+                        matchedSnippet = m.reason.ifBlank { summary.lastMessagePreview },
+                        matchedRole = null,
+                        matchedMessageId = null,
+                        matchCount = 0,
+                        semanticScore = m.score,
+                        semanticReason = m.reason
+                    )
+                }
+                _semanticSearchState.value = SemanticSearchState.Results(query, ranked)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Semantic search failed", e)
+                _semanticSearchState.value = SemanticSearchState.Error(
+                    e.localizedMessage ?: "Smart search failed. Try again."
+                )
+            }
+        }
+    }
+
+    fun clearSemanticSearch() {
+        semanticSearchJob?.cancel()
+        _semanticSearchState.value = SemanticSearchState.Idle
+    }
+
+    fun onDrawerSearchChanged(query: String) {
+        _drawerSearchQuery.value = query
+    }
+
+    fun clearHighlightedMessage() {
+        _highlightedMessageId.value = null
     }
 
     fun onInputChanged(value: String) {
         _inputText.value = value
     }
 
-    fun setReasoningDomain(domain: com.example.ai.ReasoningDomain) {
+    fun appendDictatedPrompt(spokenText: String) {
+        val cleaned = spokenText.trim()
+        if (cleaned.isEmpty()) return
+        val existing = _inputText.value.trimEnd()
+        _inputText.value = if (existing.isEmpty()) cleaned else "$existing $cleaned"
+    }
+
+    suspend fun buildSessionExport(
+        sessionId: Long,
+        format: com.example.data.local.ChatExportFormat
+    ): com.example.data.local.ChatExportPayload? = repository.buildSessionExport(sessionId, format)
+
+    suspend fun buildAllChatsExport(
+        format: com.example.data.local.ChatExportFormat
+    ): com.example.data.local.ChatExportPayload? = repository.buildAllChatsExport(format)
+
+    fun clearAllHistory() {
+        viewModelScope.launch {
+            stopGeneration()
+            _activeSessionId.value = null
+            _highlightedMessageId.value = null
+            _streamState.value = ChatStreamState.Idle
+            repository.clearAllSessions()
+        }
+    }
+
+    fun setReasoningDomain(domain: ReasoningDomain) {
         _reasoningDomain.value = domain
     }
 
-    fun setModelEngine(engine: com.example.ai.AiModelEngine) {
+    fun setModelEngine(engine: AiModelEngine) {
         _modelEngine.value = engine
     }
 
-    fun selectSession(session: ChatSessionEntity) {
+    fun toggleWebSearch() {
+        _webSearchEnabled.value = !_webSearchEnabled.value
+    }
+
+    fun openSearchResult(result: ChatSearchResult) {
         stopGeneration()
-        _activeSessionId.value = session.id
+        _activeSessionId.value = result.summary.id
+        _highlightedMessageId.value = result.matchedMessageId
         _thinkingDepth.value = runCatching {
-            HydrogenThinkingDepth.valueOf(session.thinkingDepth)
+            HydrogenThinkingDepth.valueOf(result.summary.thinkingDepth)
         }.getOrDefault(HydrogenThinkingDepth.LOW)
         _streamState.value = ChatStreamState.Idle
+    }
+
+    fun renameSession(sessionId: Long, newTitle: String) {
+        val cleaned = newTitle.trim().take(60)
+        if (cleaned.isBlank()) return
+        viewModelScope.launch { repository.renameSession(sessionId, cleaned) }
     }
 
     fun startNewSession() {
         stopGeneration()
         _activeSessionId.value = null
+        _highlightedMessageId.value = null
         _streamState.value = ChatStreamState.Idle
         _pendingAttachment.value = null
+        _pendingDocument.value = null
         _inputText.value = ""
     }
 
@@ -151,22 +310,34 @@ class ChatViewModel(
         viewModelScope.launch {
             val prepared = ImageLoaderUtil.loadAndCacheImage(context, uri)
             if (prepared != null) {
-                _pendingAttachment.value = PendingAttachment(
-                    uri = uri,
-                    bitmap = prepared.bitmap,
-                    persistedPath = prepared.persistedPath
-                )
+                _pendingDocument.value = null
+                _pendingAttachment.value = PendingAttachment(uri, prepared.bitmap, prepared.persistedPath)
             } else {
-                _streamState.value = ChatStreamState.Error(
-                    message = "Could not read the selected image. Try another photo.",
-                    retryPrompt = null
-                )
+                _streamState.value = ChatStreamState.Error("Could not read the selected image.", null)
+            }
+        }
+    }
+
+    fun attachDocument(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            when (val res = DocumentLoaderUtil.loadDocument(context, uri)) {
+                is DocumentLoadResult.Success -> {
+                    _pendingAttachment.value = null
+                    _pendingDocument.value = res.document
+                }
+                is DocumentLoadResult.Error -> {
+                    _streamState.value = ChatStreamState.Error(res.message, null)
+                }
             }
         }
     }
 
     fun clearAttachment() {
         _pendingAttachment.value = null
+    }
+
+    fun clearDocument() {
+        _pendingDocument.value = null
     }
 
     fun dismissError() {
@@ -198,21 +369,24 @@ class ChatViewModel(
 
     fun sendMessage(
         overridePrompt: String? = null,
-        overrideDomain: com.example.ai.ReasoningDomain? = null
+        overrideDomain: ReasoningDomain? = null
     ) {
-        if (overrideDomain != null) {
-            setReasoningDomain(overrideDomain)
-        }
+        if (overrideDomain != null) setReasoningDomain(overrideDomain)
         val rawPrompt = (overridePrompt ?: _inputText.value).trim()
         val attachment = _pendingAttachment.value
-        if (rawPrompt.isBlank() && attachment == null) return
-        if (_streamState.value is ChatStreamState.Loading || _streamState.value is ChatStreamState.Streaming) {
-            return
-        }
+        val document = _pendingDocument.value
+        if (rawPrompt.isBlank() && attachment == null && document == null) return
+        if (_streamState.value is ChatStreamState.Loading || _streamState.value is ChatStreamState.Streaming) return
 
-        val effectivePrompt = rawPrompt.ifBlank { "Analyze this image and describe what you see." }
+        val effectivePrompt = rawPrompt.ifBlank {
+            when {
+                document != null -> "Analyze ${document.displayName} and summarize key points."
+                else -> "Analyze this image."
+            }
+        }
         _inputText.value = ""
         _pendingAttachment.value = null
+        _pendingDocument.value = null
 
         activeGenerationJob = viewModelScope.launch {
             _streamState.value = ChatStreamState.Loading
@@ -220,19 +394,15 @@ class ChatViewModel(
                 val depth = _thinkingDepth.value
                 val domain = _reasoningDomain.value
                 val engine = _modelEngine.value
+                val useWebSearch = _webSearchEnabled.value
+
                 var sessionId = _activeSessionId.value
-                val isFirstTurn: Boolean
                 if (sessionId == null) {
-                    val autoTitle = effectivePrompt.replace("\n", " ").take(42)
+                    val autoTitle = (document?.displayName ?: effectivePrompt).replace("\n", " ").take(42)
                     sessionId = repository.createSession(title = autoTitle, thinkingDepth = depth)
                     _activeSessionId.value = sessionId
-                    isFirstTurn = true
-                } else {
-                    val existing = repository.getMessagesSnapshot(sessionId)
-                    isFirstTurn = existing.isEmpty()
-                    if (isFirstTurn) {
-                        repository.renameSession(sessionId, effectivePrompt.replace("\n", " ").take(42))
-                    }
+                } else if (repository.getMessagesSnapshot(sessionId).isEmpty()) {
+                    repository.renameSession(sessionId, effectivePrompt.replace("\n", " ").take(42))
                 }
 
                 val priorMessages = repository.getMessagesSnapshot(sessionId)
@@ -250,7 +420,9 @@ class ChatViewModel(
                         sessionId = sessionId,
                         role = "user",
                         content = effectivePrompt,
-                        imageUri = attachment?.persistedPath
+                        imageUri = attachment?.persistedPath,
+                        attachmentName = document?.displayName,
+                        attachmentMimeType = document?.mimeType
                     )
                 )
 
@@ -258,15 +430,13 @@ class ChatViewModel(
                     history = historyContent,
                     userPrompt = effectivePrompt,
                     attachedImage = attachment?.bitmap,
+                    attachedDocument = document,
                     thinkingDepth = depth,
                     reasoningDomain = domain,
                     modelEngine = engine,
-                    onStreamStart = {
-                        _streamState.value = ChatStreamState.Loading
-                    },
-                    onChunk = { accumulated ->
-                        _streamState.value = ChatStreamState.Streaming(accumulated)
-                    }
+                    enableGoogleSearch = useWebSearch,
+                    onStreamStart = { _streamState.value = ChatStreamState.Loading },
+                    onChunk = { accumulated -> _streamState.value = ChatStreamState.Streaming(accumulated) }
                 )
 
                 if (result.text.isNotBlank()) {
@@ -275,6 +445,7 @@ class ChatViewModel(
                             sessionId = sessionId,
                             role = "model",
                             content = result.text,
+                            groundingSourcesJson = GroundingSourceCodec.encode(result.groundingSources),
                             usedFallbackModel = result.usedFallbackModel
                         )
                     )
@@ -286,15 +457,15 @@ class ChatViewModel(
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Chat streaming timed out after fallback attempt", e)
+                Log.e(TAG, "Chat streaming timed out", e)
                 _streamState.value = ChatStreamState.Error(
-                    message = "Generation timed out. Please try again or switch to Medium/Low thinking depth.",
+                    message = "Generation timed out. Try again or use Low depth.",
                     retryPrompt = effectivePrompt
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Gemini reasoning chat failed", e)
+                Log.e(TAG, "Gemini chat failed", e)
                 _streamState.value = ChatStreamState.Error(
                     message = e.localizedMessage ?: "Failed to generate response.",
                     retryPrompt = effectivePrompt

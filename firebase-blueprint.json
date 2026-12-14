@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated DEV user profile stored at /users/{userId}",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching path parameter" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "email": { "type": "string", "description": "User email address" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "Cloud-synced AI chat session metadata",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Chat session title" },
+        "thinkingDepth": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "messageCount": { "type": "integer", "minimum": 0 },
+        "lastMessagePreview": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "thinkingDepth", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual user or DEV model message inside a chat session",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "content": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentMimeType": { "type": "string" },
+        "groundingSourcesJson": { "type": "string" },
+        "usedFallbackModel": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "content", "usedFallbackModel", "createdAt"]
+    },
+    "CustomTheme": {
+      "title": "CustomTheme",
+      "description": "User-saved Google Stitch live custom UI theme",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "paletteJson": { "type": "string" },
+        "fontPreset": {
+          "type": "string",
+          "enum": ["SPACE_GROTESK", "PLUS_JAKARTA", "INSTRUMENT_SERIF", "JETBRAINS_MONO"]
+        },
+        "cornerStyle": {
+          "type": "string",
+          "enum": ["SHARP", "BALANCED", "PILL"]
+        },
+        "bubbleStyle": {
+          "type": "string",
+          "enum": ["GLASS", "SOLID", "MINIMAL"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tagline", "paletteJson", "fontPreset", "cornerStyle", "bubbleStyle", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document"
+    },
+    "/users/{userId}/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "Private user chat sessions"
+    },
+    "/users/{userId}/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private messages within a user's chat session"
+    },
+    "/users/{userId}/customThemes/{themeId}": {
+      "schema": { "$ref": "#/entities/CustomTheme" },
+      "description": "Private custom themes created by the user"
+    }
+  }
+}

@@ -1,14 +1,21 @@
 package com.example.ui.chat
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,9 +36,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -40,26 +49,42 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.cloud.GroundingSource
+import com.example.data.cloud.GroundingSourceCodec
 import com.example.data.local.ChatMessageEntity
 import com.example.ui.theme.ChatBubbleStyle
 import com.example.ui.theme.LocalDevThemeExtras
+import com.example.ui.theme.Surface25D
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.sin
 
 private sealed interface MarkdownSegment {
     data class TextBlock(val text: String) : MarkdownSegment
@@ -102,64 +127,80 @@ fun RichMarkdownContent(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         segments.forEach { segment ->
             when (segment) {
                 is MarkdownSegment.TextBlock -> {
                     SelectionContainer {
-                        FormattedProseBlock(
-                            text = segment.text,
-                            textColor = textColor
-                        )
+                        FormattedProseBlock(text = segment.text, textColor = textColor)
                     }
                 }
                 is MarkdownSegment.CodeBlock -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, extras.borderHairline),
-                        modifier = Modifier.fillMaxWidth()
+                    val codeShape = RoundedCornerShape(14.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(
+                                elevation = if (extras.isDark) 8.dp else 2.dp,
+                                shape = codeShape,
+                                ambientColor = Color.Black.copy(alpha = 0.65f),
+                                spotColor = Color.Black.copy(alpha = 0.75f)
+                            )
+                            .clip(codeShape)
+                            .background(extras.surfaceDim)
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        lerp(extras.borderHairline, Color.White, 0.16f).copy(alpha = 0.72f),
+                                        extras.borderHairline.copy(alpha = 0.42f)
+                                    )
+                                ),
+                                shape = codeShape
+                            )
                     ) {
-                        Column {
-                            Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = segment.language.lowercase(),
+                                fontFamily = extras.monoFont,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(
+                                onClick = { onCopyCode(segment.code) },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = "Copy code",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Copy", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        SelectionContainer {
+                            Text(
+                                text = segment.code,
+                                fontFamily = extras.monoFont,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = segment.language.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                IconButton(
-                                    onClick = { onCopyCode(segment.code) },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ContentCopy,
-                                        contentDescription = "Copy code",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            SelectionContainer {
-                                Text(
-                                    text = segment.code,
-                                    fontFamily = extras.monoFont,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 19.sp,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(12.dp)
-                                )
-                            }
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
                         }
                     }
                 }
@@ -181,17 +222,17 @@ private fun FormattedProseBlock(text: String, textColor: Color) {
                 val trimmed = rawLine.trimStart()
                 when {
                     trimmed.startsWith("### ") -> {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 15.sp, color = primaryColor)) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, color = primaryColor)) {
                             append(trimmed.removePrefix("### "))
                         }
                     }
                     trimmed.startsWith("## ") -> {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 16.5.sp, color = textColor)) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = textColor)) {
                             append(trimmed.removePrefix("## "))
                         }
                     }
                     trimmed.startsWith("# ") -> {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textColor)) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp, color = textColor)) {
                             append(trimmed.removePrefix("# "))
                         }
                     }
@@ -209,11 +250,7 @@ private fun FormattedProseBlock(text: String, textColor: Color) {
         }
     }
 
-    Text(
-        text = annotated,
-        style = MaterialTheme.typography.bodyLarge,
-        color = textColor
-    )
+    Text(text = annotated, style = MaterialTheme.typography.bodyLarge, color = textColor)
 }
 
 private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineFormatted(
@@ -226,9 +263,7 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineFormatt
     val tokenRegex = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`)")
     var idx = 0
     for (match in tokenRegex.findAll(line)) {
-        if (match.range.first > idx) {
-            append(line.substring(idx, match.range.first))
-        }
+        if (match.range.first > idx) append(line.substring(idx, match.range.first))
         val token = match.value
         if (token.startsWith("**") && token.endsWith("**")) {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = textColor)) {
@@ -238,9 +273,9 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineFormatt
             withStyle(
                 SpanStyle(
                     fontFamily = monoFont,
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     color = primaryColor,
-                    background = codeBg.copy(alpha = 0.7f)
+                    background = codeBg.copy(alpha = 0.85f)
                 )
             ) {
                 append(" ${token.removeSurrounding("`")} ")
@@ -248,56 +283,94 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineFormatt
         }
         idx = match.range.last + 1
     }
-    if (idx < line.length) {
-        append(line.substring(idx))
-    }
+    if (idx < line.length) append(line.substring(idx))
 }
 
 @Composable
 fun ChatMessageBubble(
     message: ChatMessageEntity,
     onCopy: (String) -> Unit,
+    isHighlighted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isUser = message.role == "user"
     val extras = LocalDevThemeExtras.current
-    val radius = extras.animatedBubbleRadius
     val bubbleStyle = extras.spec.bubbleStyle
-    val pad = extras.uiDensity.bubblePadding
+    val groundingSources = remember(message.groundingSourcesJson) {
+        GroundingSourceCodec.decode(message.groundingSourcesJson)
+    }
+
+    // Smooth 2.5D spring arrival physics per message
+    val entryProgress = remember(message.id) { Animatable(0f) }
+    LaunchedEffect(message.id) {
+        entryProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+    val highlightLift by animateDpAsState(
+        targetValue = if (isHighlighted) (-3).dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "msg_highlight_lift"
+    )
+    val cardElevation by animateDpAsState(
+        targetValue = when {
+            isHighlighted -> 16.dp
+            isUser -> 10.dp
+            else -> 8.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "msg_25d_elevation"
+    )
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .offset(y = highlightLift)
+            .graphicsLayer {
+                val p = entryProgress.value
+                alpha = p.coerceIn(0f, 1f)
+                translationY = (1f - p) * 24f
+                val s = 0.965f + (0.035f * p)
+                scaleX = s
+                scaleY = s
+            },
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
         if (isUser) {
-            val containerColor = when (bubbleStyle) {
+            val userBg = when (bubbleStyle) {
                 ChatBubbleStyle.SOLID -> MaterialTheme.colorScheme.primary
-                ChatBubbleStyle.GLASS -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                ChatBubbleStyle.MINIMAL -> MaterialTheme.colorScheme.surfaceVariant
+                ChatBubbleStyle.GLASS, ChatBubbleStyle.MINIMAL -> MaterialTheme.colorScheme.surfaceVariant
             }
-            val contentColor = when (bubbleStyle) {
+            val userFg = when (bubbleStyle) {
                 ChatBubbleStyle.SOLID -> MaterialTheme.colorScheme.onPrimary
-                ChatBubbleStyle.GLASS -> MaterialTheme.colorScheme.onBackground
-                ChatBubbleStyle.MINIMAL -> MaterialTheme.colorScheme.onBackground
+                ChatBubbleStyle.GLASS, ChatBubbleStyle.MINIMAL -> MaterialTheme.colorScheme.onSurface
             }
-            val border = when (bubbleStyle) {
-                ChatBubbleStyle.GLASS -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                ChatBubbleStyle.MINIMAL -> BorderStroke(1.dp, extras.borderHairline)
-                ChatBubbleStyle.SOLID -> null
-            }
+            val bubbleShape = RoundedCornerShape(
+                topStart = 22.dp,
+                topEnd = 22.dp,
+                bottomStart = 22.dp,
+                bottomEnd = 6.dp
+            )
 
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = radius,
-                    topEnd = radius,
-                    bottomStart = radius,
-                    bottomEnd = 6.dp
-                ),
-                color = containerColor,
-                border = border,
-                modifier = Modifier.widthIn(max = 315.dp)
+            Surface25D(
+                shape = bubbleShape,
+                containerColor = userBg,
+                accentRimColor = if (isHighlighted) MaterialTheme.colorScheme.primary else null,
+                depth = 3.dp,
+                shadowElevation = cardElevation,
+                modifier = Modifier.widthIn(max = 310.dp)
             ) {
-                Column(modifier = Modifier.padding(pad)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     if (!message.imageUri.isNullOrBlank()) {
                         val file = remember(message.imageUri) { File(message.imageUri) }
                         if (file.exists()) {
@@ -308,105 +381,175 @@ fun ChatMessageBubble(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(160.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                     }
+                    if (!message.attachmentName.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, extras.borderHairline)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Description,
+                                    contentDescription = "Attached document",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = message.attachmentName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = userFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     Text(
                         text = message.content,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = contentColor
+                        color = userFg
                     )
                 }
             }
         } else {
-            val containerColor = when (bubbleStyle) {
-                ChatBubbleStyle.GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                ChatBubbleStyle.SOLID -> MaterialTheme.colorScheme.surfaceVariant
-                ChatBubbleStyle.MINIMAL -> Color.Transparent
-            }
-            val border = when (bubbleStyle) {
-                ChatBubbleStyle.GLASS -> BorderStroke(1.dp, extras.borderHairline)
-                ChatBubbleStyle.SOLID -> null
-                ChatBubbleStyle.MINIMAL -> null
-            }
-
-            Column(modifier = Modifier.fillMaxWidth(0.96f)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 8.dp)
                 ) {
-                    Box(
+                    Image(
+                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
+                        contentDescription = "Dev AI",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "DEV AI",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                            .size(28.dp)
+                            .shadow(
+                                elevation = 6.dp,
+                                shape = RoundedCornerShape(8.dp),
+                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, extras.borderHairline.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    )
                     Text(
-                        text = if (message.usedFallbackModel) "DEV • Lite" else "DEV",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = buildString {
+                            append(if (message.usedFallbackModel) "Dev AI • Fast" else "Dev AI")
+                            if (groundingSources.isNotEmpty()) append(" • Web")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(
                         onClick = { onCopy(message.content) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,
                             contentDescription = "Copy response",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
                 if (bubbleStyle == ChatBubbleStyle.MINIMAL) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .width(2.5.dp)
-                                .height(24.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
+                    Surface25D(
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (extras.isDark) 0.72f else 0.94f),
+                        accentRimColor = if (isHighlighted) MaterialTheme.colorScheme.primary else null,
+                        depth = 2.dp,
+                        shadowElevation = if (isHighlighted) cardElevation else 5.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         RichMarkdownContent(
                             text = message.content,
                             textColor = MaterialTheme.colorScheme.onBackground,
                             onCopyCode = onCopy,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp)
                         )
                     }
                 } else {
-                    Surface(
-                        shape = RoundedCornerShape(
-                            topStart = 6.dp,
-                            topEnd = radius,
-                            bottomStart = radius,
-                            bottomEnd = radius
-                        ),
-                        color = containerColor,
-                        border = border,
+                    Surface25D(
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        accentRimColor = if (isHighlighted) MaterialTheme.colorScheme.primary else null,
+                        depth = 3.dp,
+                        shadowElevation = cardElevation,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         RichMarkdownContent(
                             text = message.content,
                             textColor = MaterialTheme.colorScheme.onSurface,
                             onCopyCode = onCopy,
-                            modifier = Modifier.padding(pad)
+                            modifier = Modifier.padding(extras.uiDensity.bubblePadding)
                         )
                     }
+                }
+
+                if (groundingSources.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GroundingSourcesRow(sources = groundingSources)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroundingSourcesRow(sources: List<GroundingSource>) {
+    val context = LocalContext.current
+    val extras = LocalDevThemeExtras.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        sources.forEachIndexed { idx, src ->
+            Surface25D(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src.url)))
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                containerColor = MaterialTheme.colorScheme.surface,
+                depth = 2.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.testTag("grounding_source_$idx")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Public,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = src.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 180.dp)
+                    )
                 }
             }
         }
@@ -420,19 +563,134 @@ fun StreamingAssistantBubble(
     modifier: Modifier = Modifier
 ) {
     val extras = LocalDevThemeExtras.current
-    val pulseTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
-        label = "alpha"
+    val primary = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.colorScheme.tertiary
+    val isStreamingTokens = !streamingText.isNullOrEmpty()
+
+    // Smooth 2.5D spring elevation lift as stream activates
+    val streamLift by animateDpAsState(
+        targetValue = if (isStreamingTokens) (-2).dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "stream_25d_lift"
+    )
+    val streamElevation by animateDpAsState(
+        targetValue = if (isStreamingTokens) 16.dp else 10.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "stream_25d_elevation"
     )
 
-    Column(modifier = modifier.fillMaxWidth(0.96f)) {
-        Surface(
-            shape = RoundedCornerShape(extras.animatedBubbleRadius),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    val entryProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        entryProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
+    // Continuous harmonic glow pulses for typing indicator and avatar aura
+    val glowTransition = rememberInfiniteTransition(label = "obsidian_glow_pulse")
+    val auraPulse by glowTransition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aura_pulse"
+    )
+    val wavePhase by glowTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orb_wave"
+    )
+    val caretPulse by glowTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "caret_pulse"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .offset(y = streamLift)
+            .graphicsLayer {
+                val p = entryProgress.value
+                alpha = p.coerceIn(0f, 1f)
+                translationY = (1f - p) * 20f
+                val s = 0.97f + (0.03f * p)
+                scaleX = s
+                scaleY = s
+            }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .drawBehind {
+                        // Layered obsidian radial glow pulse around elephant emblem
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    primary.copy(alpha = 0.42f * auraPulse),
+                                    accent.copy(alpha = 0.16f * auraPulse),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = size.minDimension * (0.72f + 0.26f * auraPulse)
+                            ),
+                            radius = size.minDimension * (0.72f + 0.26f * auraPulse)
+                        )
+                    }
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.dev_elephant_emblem),
+                    contentDescription = "Dev AI thinking",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(
+                            width = 1.2.dp,
+                            color = primary.copy(alpha = 0.45f + 0.45f * auraPulse),
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                )
+            }
+            Text(
+                text = if (streamingText == null) "Thinking…" else "Dev AI • Live",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, primary, 0.55f + 0.45f * auraPulse)
+            )
+        }
+
+        Surface25D(
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (extras.isDark) 0.88f else 0.96f),
+            accentRimColor = primary.copy(alpha = 0.35f + 0.35f * auraPulse),
+            depth = 3.dp,
+            shadowElevation = streamElevation,
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(
@@ -443,36 +701,86 @@ fun StreamingAssistantBubble(
                 )
         ) {
             if (streamingText == null) {
+                // Luminous 3-orb staggered typing indicator glow pulses
                 Row(
-                    modifier = Modifier.padding(extras.uiDensity.bubblePadding),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    repeat(3) { i ->
+                    repeat(3) { index ->
+                        val phaseOffset = index * 1.15f
+                        val intensity = ((sin((wavePhase - phaseOffset).toDouble()) + 1.0) * 0.5).toFloat()
+                        val orbColor = if (index == 2) lerp(primary, accent, 0.35f) else primary
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(7.dp)
-                                .alpha(if (i == 1) pulseAlpha else 1.25f - pulseAlpha * 0.6f)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
+                                .size(18.dp)
+                                .drawBehind {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                orbColor.copy(alpha = 0.55f * intensity),
+                                                orbColor.copy(alpha = 0.12f * intensity),
+                                                Color.Transparent
+                                            ),
+                                            center = center,
+                                            radius = size.minDimension * (0.55f + 0.45f * intensity)
+                                        ),
+                                        radius = size.minDimension * (0.55f + 0.45f * intensity)
+                                    )
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size((6.5f + 2.8f * intensity).dp)
+                                    .alpha(0.40f + 0.60f * intensity)
+                                    .clip(CircleShape)
+                                    .background(orbColor)
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Composing precise answer",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f + 0.35f * auraPulse)
+                    )
                 }
             } else {
-                Column(modifier = Modifier.padding(extras.uiDensity.bubblePadding)) {
+                Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
                     RichMarkdownContent(
                         text = streamingText,
-                        textColor = MaterialTheme.colorScheme.onSurface,
+                        textColor = MaterialTheme.colorScheme.onBackground,
                         onCopyCode = onCopyCode
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
-                            .width(7.dp)
-                            .height(13.dp)
-                            .alpha(pulseAlpha)
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
-                    )
+                            .width(10.dp)
+                            .height(16.dp)
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            primary.copy(alpha = 0.55f * caretPulse),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                        radius = size.maxDimension * 1.1f
+                                    ),
+                                    radius = size.maxDimension * 1.1f
+                                )
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .width(6.dp)
+                                .height(14.dp)
+                                .alpha(caretPulse)
+                                .background(primary, RoundedCornerShape(3.dp))
+                        )
+                    }
                 }
             }
         }
@@ -487,10 +795,12 @@ fun ChatErrorBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Surface25D(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        accentRimColor = MaterialTheme.colorScheme.error.copy(alpha = 0.65f),
+        depth = 2.dp,
+        shadowElevation = 8.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("chat_error_banner")
@@ -516,7 +826,7 @@ fun ChatErrorBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(
@@ -524,9 +834,7 @@ fun ChatErrorBanner(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
-                ) {
-                    Text("Dismiss")
-                }
+                ) { Text("Dismiss") }
                 if (canRetry) {
                     TextButton(
                         onClick = onRetry,

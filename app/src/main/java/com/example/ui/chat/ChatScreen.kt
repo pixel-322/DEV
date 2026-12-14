@@ -1,5 +1,15 @@
 package com.example.ui.chat
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -9,17 +19,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,34 +38,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,686 +68,718 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ai.AiModelEngine
 import com.example.ai.ReasoningDomain
-import com.example.data.local.ChatSessionEntity
+import com.example.ai.SUPPORTED_DOCUMENT_MIME_TYPES
+import com.example.data.local.ChatExportFormat
+import com.example.data.local.ChatExportPayload
 import com.example.data.local.HydrogenThinkingDepth
+import com.example.ui.DevDestination
 import com.example.ui.theme.LocalDevThemeExtras
+import com.example.ui.theme.Surface25D
 import com.example.viewmodel.ChatStreamState
 import com.example.viewmodel.ChatViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
-private data class QuickPrompt(
+private data class StarterPrompt(
     val label: String,
     val prompt: String,
     val domain: ReasoningDomain
 )
 
-private val COMPACT_PROMPTS = listOf(
-    QuickPrompt(
-        label = "3-qubit GHZ circuit",
-        prompt = "Derive the 3-qubit GHZ state (|000⟩+|111⟩)/√2 from |000⟩ with exact gates and Qiskit code.",
-        domain = ReasoningDomain.QUANTUM_COMPUTING
+private val OBSIDIAN_STARTERS = listOf(
+    StarterPrompt(
+        label = "Plan my day",
+        prompt = "Build a crisp, realistic hourly schedule for a focused 8-hour workday with deep-work blocks and breaks.",
+        domain = ReasoningDomain.GENERAL
     ),
-    QuickPrompt(
-        label = "Grover iteration proof",
-        prompt = "Prove Grover's optimal iteration count ≈ (π/4)√N concisely.",
-        domain = ReasoningDomain.QUANTUM_COMPUTING
+    StarterPrompt(
+        label = "Debug Kotlin code",
+        prompt = "Explain common Kotlin Coroutines memory leaks in Android ViewModels and show the exact safe pattern.",
+        domain = ReasoningDomain.GENERAL
     ),
-    QuickPrompt(
-        label = "First-order logic proof",
+    StarterPrompt(
+        label = "Logic proof",
         prompt = "Prove ∀x (S(b,x) ↔ ¬S(x,x)) is unsatisfiable in first-order logic.",
         domain = ReasoningDomain.LOGIC_REASONING
+    ),
+    StarterPrompt(
+        label = "3-qubit GHZ state",
+        prompt = "Derive the 3-qubit GHZ state (|000⟩+|111⟩)/√2 from |000⟩ with exact gates and Qiskit code.",
+        domain = ReasoningDomain.QUANTUM_COMPUTING
     )
 )
 
 @Composable
 fun ChatScreen(
     chatViewModel: ChatViewModel,
-    onToggleThemeMode: () -> Unit,
-    onOpenStitchStudio: () -> Unit,
-    onOpenCustomUi: () -> Unit,
+    isSignedIn: Boolean,
+    isSigningIn: Boolean,
+    userDisplayName: String?,
+    userEmail: String?,
+    onSignInWithGoogle: () -> Unit,
+    onSignOut: () -> Unit,
+    onNavigateDestination: (DevDestination) -> Unit,
     onOpenAboutFounder: () -> Unit,
     onCopyText: (String) -> Unit,
+    onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extras = LocalDevThemeExtras.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val listState = rememberLazyListState()
 
-    val sessions by chatViewModel.sessions.collectAsStateWithLifecycle()
-    val activeSessionId by chatViewModel.activeSessionId.collectAsStateWithLifecycle()
     val messages by chatViewModel.messages.collectAsStateWithLifecycle()
+    val activeSessionId by chatViewModel.activeSessionId.collectAsStateWithLifecycle()
+    val highlightedMessageId by chatViewModel.highlightedMessageId.collectAsStateWithLifecycle()
+    val drawerSearchQuery by chatViewModel.drawerSearchQuery.collectAsStateWithLifecycle()
+    val drawerResults by chatViewModel.drawerSearchResults.collectAsStateWithLifecycle()
     val thinkingDepth by chatViewModel.thinkingDepth.collectAsStateWithLifecycle()
     val reasoningDomain by chatViewModel.reasoningDomain.collectAsStateWithLifecycle()
     val modelEngine by chatViewModel.modelEngine.collectAsStateWithLifecycle()
+    val webSearchEnabled by chatViewModel.webSearchEnabled.collectAsStateWithLifecycle()
     val streamState by chatViewModel.streamState.collectAsStateWithLifecycle()
     val pendingAttachment by chatViewModel.pendingAttachment.collectAsStateWithLifecycle()
+    val pendingDocument by chatViewModel.pendingDocument.collectAsStateWithLifecycle()
     val inputText by chatViewModel.inputText.collectAsStateWithLifecycle()
 
-    val listState = rememberLazyListState()
-    var showDepthMenu by remember { mutableStateOf(false) }
-    var showEngineMenu by remember { mutableStateOf(false) }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            chatViewModel.attachImage(context, uri)
-        }
-    }
+    val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming
+    val isOnline = rememberIsNetworkOnline(context)
+    var showExportMenu by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<ChatExportPayload?>(null) }
 
     BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
     }
 
+    // Photo & Document Pickers (zero storage permission)
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) chatViewModel.attachImage(context, uri)
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) chatViewModel.attachDocument(context, uri)
+    }
+
+    // Native Speech-to-Text Voice Dictation
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) {
+                chatViewModel.appendDictatedPrompt(spoken)
+            }
+        }
+    }
+
+    fun launchSpeechRecognizer() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Dev AI")
+        }
+        runCatching { voiceLauncher.launch(intent) }
+            .onFailure { onShowMessage("Voice recognition is unavailable on this device.") }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchSpeechRecognizer()
+        else onShowMessage("Microphone permission is needed for voice input.")
+    }
+
+    fun requestVoiceDictation() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) launchSpeechRecognizer()
+        else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // Active Chat SAF Exporters (zero storage permission)
+    val saveMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ChatExportFormat.MARKDOWN.mimeType)
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.content.toByteArray(Charsets.UTF_8))
+                        } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Exported ${payload.fileName}" else "Export failed")
+            }
+        }
+    }
+
+    val saveJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ChatExportFormat.JSON.mimeType)
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.content.toByteArray(Charsets.UTF_8))
+                        } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Exported ${payload.fileName}" else "Export failed")
+            }
+        }
+    }
+
+    fun exportActiveSession(format: ChatExportFormat) {
+        val sessionId = activeSessionId ?: return
+        scope.launch {
+            val payload = chatViewModel.buildSessionExport(sessionId, format)
+            if (payload == null) {
+                onShowMessage("Nothing to export in this chat yet")
+                return@launch
+            }
+            pendingExport = payload
+            when (format) {
+                ChatExportFormat.MARKDOWN -> saveMarkdownLauncher.launch(payload.fileName)
+                ChatExportFormat.JSON -> saveJsonLauncher.launch(payload.fileName)
+            }
+        }
+    }
+
+    fun shareActiveSession() {
+        val sessionId = activeSessionId ?: return
+        scope.launch {
+            val payload = chatViewModel.buildSessionExport(sessionId, ChatExportFormat.MARKDOWN)
+            if (payload == null) {
+                onShowMessage("Nothing to share in this chat yet")
+                return@launch
+            }
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, payload.fileName)
+                putExtra(Intent.EXTRA_TEXT, payload.content)
+            }
+            runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share chat")) }
+        }
+    }
+
     LaunchedEffect(messages.size, streamState) {
-        val total = messages.size + if (streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming) 1 else 0
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
+        if (highlightedMessageId == null && (messages.isNotEmpty() || isBusy)) {
+            val targetIdx = (messages.size + (if (isBusy) 1 else 0) - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(targetIdx)
+        }
+    }
+
+    LaunchedEffect(highlightedMessageId, messages) {
+        val targetId = highlightedMessageId ?: return@LaunchedEffect
+        val idx = messages.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            listState.animateScrollToItem(idx)
+            delay(2600L)
+            chatViewModel.clearHighlightedMessage()
         }
     }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            SessionsDrawerContent(
-                sessions = sessions,
+            DevNavigationDrawerContent(
+                searchQuery = drawerSearchQuery,
+                onSearchQueryChange = chatViewModel::onDrawerSearchChanged,
+                results = drawerResults,
                 activeSessionId = activeSessionId,
+                isSignedIn = isSignedIn,
+                isSigningIn = isSigningIn,
+                userDisplayName = userDisplayName,
+                userEmail = userEmail,
+                onSignInWithGoogle = {
+                    scope.launch { drawerState.close() }
+                    onSignInWithGoogle()
+                },
+                onSignOut = {
+                    scope.launch { drawerState.close() }
+                    onSignOut()
+                },
                 onNewChat = {
                     chatViewModel.startNewSession()
                     scope.launch { drawerState.close() }
                 },
-                onSelectSession = { session ->
-                    chatViewModel.selectSession(session)
+                onOpenResult = { result ->
+                    chatViewModel.openSearchResult(result)
                     scope.launch { drawerState.close() }
                 },
                 onDeleteSession = { chatViewModel.deleteSession(it) },
+                onNavigateDestination = { dest ->
+                    scope.launch { drawerState.close() }
+                    onNavigateDestination(dest)
+                },
                 onOpenAboutFounder = {
                     scope.launch { drawerState.close() }
                     onOpenAboutFounder()
-                }
+                },
+                onCloseDrawer = { scope.launch { drawerState.close() } }
             )
-        }
+        },
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .imePadding()
+                .testTag("chat_screen")
         ) {
-            // Clean Minimal Top Bar
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, extras.borderHairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { scope.launch { drawerState.open() } },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("open_sessions_drawer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Menu,
-                                contentDescription = "Sessions",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(onClick = onOpenAboutFounder)
-                                .padding(horizontal = 4.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box {
-                                Surface(
-                                    onClick = { showEngineMenu = true },
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(1.dp, extras.borderHairline),
-                                    modifier = Modifier.testTag("model_engine_button")
-                                ) {
-                                    Text(
-                                        text = modelEngine.shortBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = showEngineMenu,
-                                    onDismissRequest = { showEngineMenu = false }
-                                ) {
-                                    AiModelEngine.entries.forEach { engine ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = engine.label,
-                                                    fontWeight = if (engine == modelEngine) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (engine == modelEngine) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            },
-                                            onClick = {
-                                                chatViewModel.setModelEngine(engine)
-                                                showEngineMenu = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Compact Thinking Depth Control
-                        Box {
-                            Surface(
-                                onClick = { showDepthMenu = true },
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, extras.borderHairline),
-                                modifier = Modifier
-                                    .height(34.dp)
-                                    .testTag("thinking_depth_button")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 9.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Bolt,
-                                        contentDescription = "Thinking depth",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = thinkingDepth.badge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-
-                            DropdownMenu(
-                                expanded = showDepthMenu,
-                                onDismissRequest = { showDepthMenu = false }
-                            ) {
-                                HydrogenThinkingDepth.entries.forEach { depth ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = depth.label,
-                                                fontWeight = if (depth == thinkingDepth) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (depth == thinkingDepth) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        },
-                                        onClick = {
-                                            chatViewModel.setThinkingDepth(depth)
-                                            showDepthMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        IconButton(
-                            onClick = { chatViewModel.startNewSession() },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("new_chat_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = "New chat",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    // Minimal Mode Pills
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ReasoningDomain.entries.forEach { domain ->
-                            val selected = domain == reasoningDomain
-                            Surface(
-                                onClick = { chatViewModel.setReasoningDomain(domain) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else extras.borderHairline
-                                ),
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .testTag("reasoning_mode_${domain.name.lowercase()}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    Text(
-                                        text = domain.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Messages or Ultra-Clean Empty Canvas
-            Box(
+            // Minimal Obsidian Phone Header (56dp)
+            Row(
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (messages.isEmpty() && streamState is ChatStreamState.Idle) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                IconButton(
+                    onClick = { scope.launch { drawerState.open() } },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_drawer_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Menu,
+                        contentDescription = "Open menu",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
+                // Free Gemini 4 Hydrogen status pill
+                Surface25D(
+                    shape = RoundedCornerShape(50),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    depth = 2.dp,
+                    shadowElevation = 5.dp,
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("model_engine_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.clickable(onClick = onOpenAboutFounder)
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isOnline) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.tertiary
+                                )
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.founder_label),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = modelEngine.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            COMPACT_PROMPTS.forEach { item ->
-                                Surface(
-                                    onClick = {
-                                        chatViewModel.sendMessage(
-                                            overridePrompt = item.prompt,
-                                            overrideDomain = item.domain
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(extras.animatedCardRadius),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, extras.borderHairline),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                                    )
-                                }
-                            }
-                        }
                     }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            horizontal = extras.uiDensity.contentPadding,
-                            vertical = extras.uiDensity.contentPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(extras.uiDensity.itemSpacing),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(messages, key = { it.id }) { msg ->
-                            ChatMessageBubble(
-                                message = msg,
-                                onCopy = onCopyText
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (activeSessionId != null && messages.isNotEmpty()) {
+                    Box {
+                        IconButton(
+                            onClick = { showExportMenu = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("chat_export_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = stringResource(R.string.export_chat),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-
-                        when (val st = streamState) {
-                            is ChatStreamState.Loading -> {
-                                item(key = "streaming_loading") {
-                                    StreamingAssistantBubble(
-                                        streamingText = null,
-                                        onCopyCode = onCopyText
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Save Markdown (.md)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Download,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
+                                },
+                                onClick = {
+                                    showExportMenu = false
+                                    exportActiveSession(ChatExportFormat.MARKDOWN)
                                 }
-                            }
-                            is ChatStreamState.Streaming -> {
-                                item(key = "streaming_active") {
-                                    StreamingAssistantBubble(
-                                        streamingText = st.text,
-                                        onCopyCode = onCopyText
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save JSON (.json)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Download,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
+                                },
+                                onClick = {
+                                    showExportMenu = false
+                                    exportActiveSession(ChatExportFormat.JSON)
                                 }
-                            }
-                            is ChatStreamState.Error -> {
-                                item(key = "streaming_error") {
-                                    ChatErrorBanner(
-                                        message = st.message,
-                                        canRetry = !st.retryPrompt.isNullOrBlank(),
-                                        onRetry = {
-                                            val retry = st.retryPrompt
-                                            chatViewModel.dismissError()
-                                            if (!retry.isNullOrBlank()) {
-                                                chatViewModel.sendMessage(retry)
-                                            }
-                                        },
-                                        onDismiss = { chatViewModel.dismissError() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share Text") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Share,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
+                                },
+                                onClick = {
+                                    showExportMenu = false
+                                    shareActiveSession()
                                 }
-                            }
-                            ChatStreamState.Idle -> Unit
+                            )
                         }
                     }
                 }
+
+                IconButton(
+                    onClick = { chatViewModel.startNewSession() },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("header_new_chat_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.new_chat),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                IconButton(
+                    onClick = { onNavigateDestination(DevDestination.SETTINGS) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("header_settings_button")
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
+                        contentDescription = stringResource(R.string.nav_settings),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, extras.borderHairline, RoundedCornerShape(8.dp))
+                    )
+                }
             }
 
-            // Clean Composer
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, extras.borderHairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
+            AnimatedVisibility(visible = !isOnline, enter = fadeIn(), exit = fadeOut()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("offline_status_banner")
                 ) {
-                    AnimatedVisibility(
-                        visible = pendingAttachment != null,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        pendingAttachment?.let { att ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .padding(bottom = 8.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, extras.borderHairline, RoundedCornerShape(10.dp))
-                                    .padding(6.dp)
-                            ) {
-                                Image(
-                                    bitmap = att.bitmap.asImageBitmap(),
-                                    contentDescription = "Attached image",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Image attached",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = { chatViewModel.clearAttachment() },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = "Remove image",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming
                     Row(
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        IconButton(
-                            onClick = {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .testTag("attach_image_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AddPhotoAlternate,
-                                contentDescription = "Attach image",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = chatViewModel::onInputChanged,
-                            placeholder = {
-                                Text(
-                                    text = "Ask DEV…",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            maxLines = 4,
-                            shape = RoundedCornerShape(extras.spec.cornerStyle.inputRadius),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = extras.borderHairline,
-                                focusedContainerColor = MaterialTheme.colorScheme.background,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.background
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("chat_prompt_input")
+                        Icon(
+                            imageVector = Icons.Filled.CloudOff,
+                            contentDescription = "Offline",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(16.dp)
                         )
-
-                        if (isBusy) {
-                            IconButton(
-                                onClick = { chatViewModel.stopGeneration() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.error)
-                                    .testTag("stop_generation_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Stop,
-                                    contentDescription = "Stop",
-                                    tint = MaterialTheme.colorScheme.onError
-                                )
-                            }
-                        } else {
-                            val canSend = inputText.isNotBlank() || pendingAttachment != null
-                            IconButton(
-                                onClick = { chatViewModel.sendMessage() },
-                                enabled = canSend,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (canSend) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                    .testTag("send_message_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send",
-                                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Offline — saved chats & export work locally. Internet needed for Gemini 4.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
+
+            // Main Conversation Feed or Obsidian Empty Hero
+            if (messages.isEmpty() && !isBusy && streamState !is ChatStreamState.Error) {
+                ObsidianEmptyHero(
+                    onSelectStarter = { starter ->
+                        if (!isOnline) {
+                            chatViewModel.onInputChanged(starter.prompt)
+                            onShowMessage("Offline: draft saved. Reconnect to send with Gemini 4 Hydrogen.")
+                        } else {
+                            chatViewModel.sendMessage(
+                                overridePrompt = starter.prompt,
+                                overrideDomain = starter.domain
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("chat_messages_list")
+                ) {
+                    items(messages, key = { it.id }) { message ->
+                        ChatMessageBubble(
+                            message = message,
+                            onCopy = onCopyText,
+                            isHighlighted = message.id == highlightedMessageId
+                        )
+                    }
+
+                    when (val state = streamState) {
+                        ChatStreamState.Loading -> {
+                            item(key = "streaming_loading") {
+                                StreamingAssistantBubble(streamingText = null, onCopyCode = onCopyText)
+                            }
+                        }
+                        is ChatStreamState.Streaming -> {
+                            item(key = "streaming_active") {
+                                StreamingAssistantBubble(streamingText = state.text, onCopyCode = onCopyText)
+                            }
+                        }
+                        is ChatStreamState.Error -> {
+                            item(key = "stream_error") {
+                                ChatErrorBanner(
+                                    message = state.message,
+                                    canRetry = !state.retryPrompt.isNullOrBlank(),
+                                    onRetry = {
+                                        val prompt = state.retryPrompt
+                                        chatViewModel.dismissError()
+                                        if (!prompt.isNullOrBlank()) chatViewModel.sendMessage(overridePrompt = prompt)
+                                    },
+                                    onDismiss = chatViewModel::dismissError
+                                )
+                            }
+                        }
+                        ChatStreamState.Idle -> Unit
+                    }
+                }
+            }
+
+            // Floating Obsidian Prompt Composer
+            ObsidianPromptComposer(
+                inputText = inputText,
+                onInputChange = chatViewModel::onInputChanged,
+                pendingAttachment = pendingAttachment,
+                pendingDocument = pendingDocument,
+                onClearAttachment = chatViewModel::clearAttachment,
+                onClearDocument = chatViewModel::clearDocument,
+                onPickImage = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onPickDocument = {
+                    documentPickerLauncher.launch(SUPPORTED_DOCUMENT_MIME_TYPES)
+                },
+                thinkingDepth = thinkingDepth,
+                onToggleDeepThink = {
+                    chatViewModel.setThinkingDepth(
+                        if (thinkingDepth == HydrogenThinkingDepth.HIGH) HydrogenThinkingDepth.LOW
+                        else HydrogenThinkingDepth.HIGH
+                    )
+                },
+                webSearchEnabled = webSearchEnabled,
+                onToggleWebSearch = chatViewModel::toggleWebSearch,
+                reasoningDomain = reasoningDomain,
+                onSelectDomain = chatViewModel::setReasoningDomain,
+                onStartVoiceInput = { requestVoiceDictation() },
+                isBusy = isBusy,
+                onSend = {
+                    if (!isOnline) {
+                        onShowMessage("Offline: Gemini 4 Hydrogen needs internet. Your draft is saved.")
+                    } else {
+                        chatViewModel.sendMessage()
+                    }
+                },
+                onStop = chatViewModel::stopGeneration
+            )
         }
     }
 }
 
 @Composable
-private fun SessionsDrawerContent(
-    sessions: List<ChatSessionEntity>,
-    activeSessionId: Long?,
-    onNewChat: () -> Unit,
-    onSelectSession: (ChatSessionEntity) -> Unit,
-    onDeleteSession: (Long) -> Unit,
-    onOpenAboutFounder: () -> Unit
+private fun rememberIsNetworkOnline(context: Context): Boolean {
+    val cm = remember(context) {
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    }
+    fun checkNow(): Boolean {
+        val active = cm?.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    var isOnline by remember { mutableStateOf(checkNow()) }
+    DisposableEffect(cm) {
+        if (cm == null) return@DisposableEffect onDispose {}
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOnline = true
+            }
+            override fun onLost(network: Network) {
+                isOnline = checkNow()
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                isOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching { cm.registerNetworkCallback(request, callback) }
+        onDispose { runCatching { cm.unregisterNetworkCallback(callback) } }
+    }
+    return isOnline
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ObsidianEmptyHero(
+    onSelectStarter: (StarterPrompt) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val extras = LocalDevThemeExtras.current
-    ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.width(280.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.colorScheme.tertiary
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxHeight()
-                .padding(16.dp)
-        ) {
-            Column(modifier = Modifier.clickable(onClick = onOpenAboutFounder)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.founder_label),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Surface(
-                onClick = onNewChat,
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .testTag("drawer_new_chat_button")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.new_chat),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(sessions, key = { it.id }) { session ->
-                    val isActive = session.id == activeSessionId
-                    Surface(
-                        onClick = { onSelectSession(session) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isActive) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChatBubbleOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = session.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { onDeleteSession(session.id) },
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.DeleteOutline,
-                                    contentDescription = "Delete",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
+                .size(104.dp)
+                .drawBehind {
+                    if (extras.isDark) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    primary.copy(alpha = 0.24f),
+                                    accent.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                radius = size.minDimension * 0.65f
+                            ),
+                            radius = size.minDimension * 0.65f
+                        )
                     }
                 }
-            }
-
-            HorizontalDivider(color = extras.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
-            Text(
-                text = stringResource(R.string.founder_label),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.dev_elephant_emblem),
+                contentDescription = "Dev AI",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(72.dp)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        spotColor = primary.copy(alpha = 0.45f),
+                        ambientColor = Color.Black
+                    )
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, extras.borderHairline.copy(alpha = 0.9f), RoundedCornerShape(18.dp))
             )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "Hello",
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "What are we building today?",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OBSIDIAN_STARTERS.forEachIndexed { idx, starter ->
+                Surface25D(
+                    onClick = { onSelectStarter(starter) },
+                    shape = RoundedCornerShape(50),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    depth = 2.dp,
+                    shadowElevation = 6.dp,
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(40.dp)
+                        .testTag("starter_chip_$idx")
+                ) {
+                    Text(
+                        text = starter.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+                }
+            }
         }
     }
 }

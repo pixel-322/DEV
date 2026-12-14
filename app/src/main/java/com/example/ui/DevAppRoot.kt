@@ -4,16 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,22 +24,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.DashboardCustomize
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -62,16 +62,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ui.auth.GoogleSignInHelper
+import com.example.ui.auth.GoogleSignInResult
 import com.example.ui.chat.ChatScreen
+import com.example.ui.library.ChatLibraryScreen
+import com.example.ui.settings.SettingsScreen
 import com.example.ui.stitch.StitchStudioScreen
 import com.example.ui.theme.LocalDevThemeExtras
+import com.example.ui.theme.dev25DStage
 import com.example.ui.themes.ThemeStudioScreen
 import com.example.viewmodel.ChatViewModel
 import com.example.viewmodel.StitchViewModel
@@ -81,19 +91,24 @@ import kotlinx.coroutines.launch
 enum class DevDestination(
     val labelRes: Int,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val testTag: String
+    val unselectedIcon: ImageVector
 ) {
-    CHAT(R.string.nav_chat, Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat"),
-    STITCH(R.string.nav_stitch, Icons.Filled.DashboardCustomize, Icons.Outlined.DashboardCustomize, "nav_stitch"),
-    THEMES(R.string.nav_themes, Icons.Filled.Palette, Icons.Outlined.Palette, "nav_themes")
+    CHAT(R.string.nav_chat, Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline),
+    LIBRARY(R.string.nav_library, Icons.Filled.LibraryBooks, Icons.Outlined.LibraryBooks),
+    STITCH(R.string.nav_stitch, Icons.Filled.DashboardCustomize, Icons.Outlined.DashboardCustomize),
+    THEMES(R.string.nav_themes, Icons.Filled.Palette, Icons.Outlined.Palette),
+    SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
 @Composable
 fun DevAppRoot(
     chatViewModel: ChatViewModel,
     stitchViewModel: StitchViewModel,
-    themeViewModel: ThemeViewModel
+    themeViewModel: ThemeViewModel,
+    isSignedIn: Boolean,
+    userDisplayName: String?,
+    userEmail: String?,
+    onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -104,6 +119,7 @@ fun DevAppRoot(
 
     var currentDestination by rememberSaveable { mutableStateOf(DevDestination.CHAT) }
     var showAboutFounderDialog by remember { mutableStateOf(false) }
+    var isSigningIn by remember { mutableStateOf(false) }
 
     BackHandler(enabled = currentDestination != DevDestination.CHAT) {
         currentDestination = DevDestination.CHAT
@@ -111,7 +127,7 @@ fun DevAppRoot(
 
     val copyToClipboard: (String) -> Unit = { text ->
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("DEV Copy", text))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Dev AI Copy", text))
         scope.launch { snackbarHostState.showSnackbar("Copied to clipboard") }
     }
 
@@ -119,78 +135,81 @@ fun DevAppRoot(
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
+    val handleOptionalSignIn: () -> Unit = {
+        if (!isSigningIn) {
+            scope.launch {
+                isSigningIn = true
+                when (val result = GoogleSignInHelper.signInInteractive(context)) {
+                    is GoogleSignInResult.Success -> showMessage("Cloud sync enabled")
+                    GoogleSignInResult.Cancelled -> Unit
+                    is GoogleSignInResult.Error -> showMessage(result.message)
+                }
+                isSigningIn = false
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .dev25DStage()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        val useNavigationRail = maxWidth >= 600.dp
+        val useRail = maxWidth >= 600.dp
 
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                if (!useNavigationRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        DevDestination.entries.forEach { dest ->
-                            val selected = dest == currentDestination
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentDestination = dest },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(dest.labelRes)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
-                        }
-                    }
-                }
-            }
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useNavigationRail) {
+                if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = extras.surfaceDrawer,
+                        header = {
+                            IconButton(
+                                onClick = { showAboutFounderDialog = true },
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.dev_elephant_emblem),
+                                    contentDescription = "About Dev AI",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .border(1.dp, extras.borderHairline, RoundedCornerShape(9.dp))
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxHeight()
                     ) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        DevDestination.entries.forEach { dest ->
-                            val selected = dest == currentDestination
+                        Spacer(modifier = Modifier.height(8.dp))
+                        DevDestination.entries.forEach { destination ->
+                            val selected = destination == currentDestination
+                            val label = stringResource(destination.labelRes)
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentDestination = dest },
+                                onClick = { currentDestination = destination },
                                 icon = {
                                     Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes)
+                                        imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                        contentDescription = label
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
-                                modifier = Modifier.testTag(dest.testTag)
+                                modifier = Modifier.testTag("nav_${destination.name.lowercase()}")
                             )
                         }
                     }
@@ -202,49 +221,102 @@ fun DevAppRoot(
                         .fillMaxHeight(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    AnimatedContent(
+                    Crossfade(
                         targetState = currentDestination,
-                        transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) { it / 28 }).togetherWith(fadeOut(tween(150)))
-                        },
-                        label = "dev_tab_transition",
+                        animationSpec = tween(160),
+                        label = "dev_destination_fade",
                         modifier = Modifier
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .widthIn(max = 860.dp)
-                            .fillMaxWidth()
                     ) { destination ->
                         when (destination) {
                             DevDestination.CHAT -> {
                                 ChatScreen(
                                     chatViewModel = chatViewModel,
-                                    onToggleThemeMode = { themeViewModel.toggleQuickDarkLight() },
-                                    onOpenStitchStudio = { currentDestination = DevDestination.STITCH },
-                                    onOpenCustomUi = { currentDestination = DevDestination.THEMES },
+                                    isSignedIn = isSignedIn,
+                                    isSigningIn = isSigningIn,
+                                    userDisplayName = userDisplayName,
+                                    userEmail = userEmail,
+                                    onSignInWithGoogle = handleOptionalSignIn,
+                                    onSignOut = onSignOut,
+                                    onNavigateDestination = { currentDestination = it },
                                     onOpenAboutFounder = { showAboutFounderDialog = true },
-                                    onCopyText = copyToClipboard
-                                )
-                            }
-                            DevDestination.STITCH -> {
-                                StitchStudioScreen(
-                                    stitchViewModel = stitchViewModel,
-                                    activeTheme = activeTheme,
-                                    onApplyBlueprintPalette = { title, accentHex, surfaceHex ->
-                                        themeViewModel.applyAccentFromStitchBlueprint(title, accentHex, surfaceHex)
-                                        showMessage("Applied \"$title\" Stitch palette live!")
-                                    },
                                     onCopyText = copyToClipboard,
                                     onShowMessage = showMessage
                                 )
                             }
+                            DevDestination.LIBRARY -> {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    if (!useRail) {
+                                        SubScreenBackBar(
+                                            title = stringResource(R.string.library_title),
+                                            onBack = { currentDestination = DevDestination.CHAT }
+                                        )
+                                    }
+                                    ChatLibraryScreen(
+                                        chatViewModel = chatViewModel,
+                                        onOpenSearchResult = { result ->
+                                            chatViewModel.openSearchResult(result)
+                                            currentDestination = DevDestination.CHAT
+                                        },
+                                        onStartNewChat = {
+                                            chatViewModel.startNewSession()
+                                            currentDestination = DevDestination.CHAT
+                                        },
+                                        onShowMessage = showMessage,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            DevDestination.STITCH -> {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    if (!useRail) {
+                                        SubScreenBackBar(
+                                            title = "Stitch UI Studio",
+                                            onBack = { currentDestination = DevDestination.CHAT }
+                                        )
+                                    }
+                                    StitchStudioScreen(
+                                        stitchViewModel = stitchViewModel,
+                                        activeTheme = activeTheme,
+                                        onApplyBlueprintPalette = { title, accentHex, surfaceHex ->
+                                            themeViewModel.applyAccentFromStitchBlueprint(title, accentHex, surfaceHex)
+                                            showMessage("Applied $title palette")
+                                        },
+                                        onCopyText = copyToClipboard,
+                                        onShowMessage = showMessage,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                             DevDestination.THEMES -> {
-                                ThemeStudioScreen(
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    if (!useRail) {
+                                        SubScreenBackBar(
+                                            title = "Live Theme Studio",
+                                            onBack = { currentDestination = DevDestination.CHAT }
+                                        )
+                                    }
+                                    ThemeStudioScreen(
+                                        themeViewModel = themeViewModel,
+                                        onCopyText = copyToClipboard,
+                                        onShowMessage = showMessage,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            DevDestination.SETTINGS -> {
+                                SettingsScreen(
+                                    chatViewModel = chatViewModel,
                                     themeViewModel = themeViewModel,
-                                    onCopyText = copyToClipboard,
+                                    isSignedIn = isSignedIn,
+                                    isSigningIn = isSigningIn,
+                                    userDisplayName = userDisplayName,
+                                    userEmail = userEmail,
+                                    onBack = { currentDestination = DevDestination.CHAT },
+                                    onOpenThemeStudio = { currentDestination = DevDestination.THEMES },
+                                    onSignInWithGoogle = handleOptionalSignIn,
+                                    onSignOut = onSignOut,
                                     onShowMessage = showMessage
                                 )
                             }
@@ -258,58 +330,87 @@ fun DevAppRoot(
     if (showAboutFounderDialog) {
         AlertDialog(
             onDismissRequest = { showAboutFounderDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
             title = {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
+                        contentDescription = "Dev AI",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, extras.borderHairline, RoundedCornerShape(10.dp))
+                    )
+                    Column {
+                        Text("Dev AI", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = stringResource(R.string.founder_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "FOUNDER",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = stringResource(R.string.founder_name),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "DEV combines high-level formal logic, quantum computing derivations, Gemini 4 Hydrogen & Argon streaming, Google Stitch UI prototyping, and a live Custom UI theming studio.",
+                        text = "Precision Gemini AI workspace with voice dictation, chat history export, Google Search grounding, Stitch UI Studio, and Live Theme customization.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = "Active Theme: ${extras.spec.name} • Density: ${extras.uiDensity.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, extras.borderHairline)
+                    ) {
+                        Text(
+                            text = "Founder: Mr. R Mahaddev\nTheme: Dev AI Obsidian",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showAboutFounderDialog = false }) {
-                    Text("Close")
-                }
+                TextButton(onClick = { showAboutFounderDialog = false }) { Text("Close") }
             }
+        )
+    }
+}
+
+@Composable
+private fun SubScreenBackBar(
+    title: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("subscreen_back_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back to chat",
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground
         )
     }
 }

@@ -99,9 +99,7 @@ fun StitchStudioScreen(
     LazyColumn(
         contentPadding = PaddingValues(extras.uiDensity.contentPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+        modifier = modifier.fillMaxSize()
     ) {
         // Minimal Header
         item {

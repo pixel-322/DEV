@@ -8,6 +8,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val MulishFamily = FontFamily(
+    Font(R.font.mulish, FontWeight.Normal),
+    Font(R.font.mulish, FontWeight.Medium),
+    Font(R.font.mulish, FontWeight.SemiBold),
+    Font(R.font.mulish, FontWeight.Bold)
+)
+
+val InstrumentSansFamily = FontFamily(
+    Font(R.font.instrument_sans, FontWeight.Normal),
+    Font(R.font.instrument_sans, FontWeight.Medium),
+    Font(R.font.instrument_sans, FontWeight.SemiBold),
+    Font(R.font.instrument_sans, FontWeight.Bold)
+)
+
+val SourceCodeProFamily = FontFamily(
+    Font(R.font.source_code_pro, FontWeight.Normal),
+    Font(R.font.source_code_pro, FontWeight.Medium),
+    Font(R.font.source_code_pro, FontWeight.SemiBold),
+    Font(R.font.source_code_pro, FontWeight.Bold)
+)
+
 val SpaceGroteskFamily = FontFamily(
     Font(R.font.space_grotesk, FontWeight.Normal),
     Font(R.font.space_grotesk, FontWeight.Medium),
@@ -37,12 +58,14 @@ val JetBrainsMonoFamily = FontFamily(
 
 fun typographyFor(preset: ThemeFontPreset, scale: Float = 1.0f): Typography {
     val displayFamily = when (preset) {
+        ThemeFontPreset.DEV_OBSIDIAN -> MulishFamily
         ThemeFontPreset.SPACE_GROTESK -> SpaceGroteskFamily
         ThemeFontPreset.PLUS_JAKARTA -> PlusJakartaSansFamily
         ThemeFontPreset.INSTRUMENT_SERIF -> InstrumentSerifFamily
         ThemeFontPreset.JETBRAINS_MONO -> JetBrainsMonoFamily
     }
     val bodyFamily = when (preset) {
+        ThemeFontPreset.DEV_OBSIDIAN -> InstrumentSansFamily
         ThemeFontPreset.JETBRAINS_MONO -> JetBrainsMonoFamily
         else -> PlusJakartaSansFamily
     }
@@ -50,39 +73,46 @@ fun typographyFor(preset: ThemeFontPreset, scale: Float = 1.0f): Typography {
     return Typography(
         displayLarge = TextStyle(
             fontFamily = displayFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = (36f * scale).sp,
-            lineHeight = (42f * scale).sp,
-            letterSpacing = (-0.5).sp
+            fontWeight = FontWeight.SemiBold,
+            fontSize = (32f * scale).sp,
+            lineHeight = (40f * scale).sp,
+            letterSpacing = (-0.25).sp
+        ),
+        displayMedium = TextStyle(
+            fontFamily = displayFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = (28f * scale).sp,
+            lineHeight = (36f * scale).sp,
+            letterSpacing = (-0.2).sp
         ),
         headlineLarge = TextStyle(
             fontFamily = displayFamily,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = (28f * scale).sp,
-            lineHeight = (34f * scale).sp,
-            letterSpacing = (-0.3).sp
+            lineHeight = (36f * scale).sp,
+            letterSpacing = (-0.25).sp
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = (22f * scale).sp,
-            lineHeight = (28f * scale).sp,
-            letterSpacing = (-0.2).sp
+            lineHeight = (30f * scale).sp,
+            letterSpacing = 0.sp
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = (19f * scale).sp,
-            lineHeight = (25f * scale).sp
+            fontSize = (20f * scale).sp,
+            lineHeight = (28f * scale).sp
         ),
         titleMedium = TextStyle(
-            fontFamily = displayFamily,
+            fontFamily = bodyFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = (16f * scale).sp,
-            lineHeight = (22f * scale).sp
+            lineHeight = (24f * scale).sp
         ),
         titleSmall = TextStyle(
-            fontFamily = displayFamily,
+            fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
             fontSize = (14f * scale).sp,
             lineHeight = (20f * scale).sp
@@ -90,9 +120,9 @@ fun typographyFor(preset: ThemeFontPreset, scale: Float = 1.0f): Typography {
         bodyLarge = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = (15f * scale).sp,
-            lineHeight = (23f * scale).sp,
-            letterSpacing = 0.1.sp
+            fontSize = (16f * scale).sp,
+            lineHeight = (24f * scale).sp,
+            letterSpacing = 0.sp
         ),
         bodyMedium = TextStyle(
             fontFamily = bodyFamily,
@@ -104,29 +134,29 @@ fun typographyFor(preset: ThemeFontPreset, scale: Float = 1.0f): Typography {
         bodySmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = (12f * scale).sp,
-            lineHeight = (17f * scale).sp
+            fontSize = (12.5f * scale).sp,
+            lineHeight = (18f * scale).sp
         ),
         labelLarge = TextStyle(
-            fontFamily = displayFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = (13f * scale).sp,
-            lineHeight = (18f * scale).sp,
-            letterSpacing = 0.2.sp
+            fontFamily = bodyFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = (14f * scale).sp,
+            lineHeight = (20f * scale).sp,
+            letterSpacing = 0.1.sp
         ),
         labelMedium = TextStyle(
-            fontFamily = displayFamily,
+            fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
             fontSize = (12f * scale).sp,
             lineHeight = (16f * scale).sp,
-            letterSpacing = 0.3.sp
+            letterSpacing = 0.2.sp
         ),
         labelSmall = TextStyle(
-            fontFamily = JetBrainsMonoFamily,
+            fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
             fontSize = (11f * scale).sp,
-            lineHeight = (14f * scale).sp,
-            letterSpacing = 0.4.sp
+            lineHeight = (16f * scale).sp,
+            letterSpacing = 0.3.sp
         )
     )
 }

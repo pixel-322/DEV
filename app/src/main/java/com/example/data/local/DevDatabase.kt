@@ -4,6 +4,20 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE chat_sessions ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE chat_sessions SET cloudId = 'local_' || id WHERE cloudId = ''")
+        db.execSQL("ALTER TABLE chat_messages ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE chat_messages SET cloudId = 'local_msg_' || id WHERE cloudId = ''")
+        db.execSQL("ALTER TABLE chat_messages ADD COLUMN attachmentName TEXT")
+        db.execSQL("ALTER TABLE chat_messages ADD COLUMN attachmentMimeType TEXT")
+        db.execSQL("ALTER TABLE chat_messages ADD COLUMN groundingSourcesJson TEXT")
+    }
+}
 
 @Database(
     entities = [
@@ -12,7 +26,7 @@ import androidx.room.RoomDatabase
         CustomThemeEntity::class,
         StitchBlueprintEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class DevDatabase : RoomDatabase() {
@@ -30,7 +44,10 @@ abstract class DevDatabase : RoomDatabase() {
                     context.applicationContext,
                     DevDatabase::class.java,
                     "dev_hydrogen_stitch.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }

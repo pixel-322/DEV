@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.cloud.GroundingSource
 import com.example.data.local.HydrogenThinkingDepth
 import com.example.data.local.StitchBlueprintEntity
 import com.example.ui.theme.BuiltInThemes
@@ -20,6 +21,7 @@ import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -34,23 +36,15 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "HydrogenAiService"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
-private const val ARGON_MODEL = "gemini-4-argon"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
-private const val PRIMARY_TIMEOUT_MS = 18_000L
-private const val FALLBACK_TIMEOUT_MS = 28_000L
+private const val PRIMARY_TIMEOUT_MS = 22_000L
+private const val FALLBACK_TIMEOUT_MS = 32_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded"
+    "unavailable", "overloaded", "high demand", "resource exhausted",
+    "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded"
 )
 
 enum class ReasoningDomain(val label: String, val badge: String) {
@@ -60,14 +54,20 @@ enum class ReasoningDomain(val label: String, val badge: String) {
 }
 
 enum class AiModelEngine(val label: String, val shortBadge: String, val modelId: String) {
-    HYDROGEN_4("Gemini 4 Hydrogen", "H4", PRIMARY_MODEL),
-    ARGON_4("Gemini 4 Argon", "A4", ARGON_MODEL)
+    HYDROGEN_4("Gemini 4 Hydrogen", "G4", PRIMARY_MODEL)
 }
 
 data class StreamChatResult(
     val text: String,
     val usedFallbackModel: Boolean,
-    val modelDisplayLabel: String
+    val modelDisplayLabel: String,
+    val groundingSources: List<GroundingSource> = emptyList()
+)
+
+data class SemanticSessionMatch(
+    val sessionId: Long,
+    val score: Int,
+    val reason: String
 )
 
 data class StitchThemeResult(
@@ -84,34 +84,34 @@ class HydrogenAiService {
 
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
 
-    private fun systemInstructionFor(domain: ReasoningDomain): Content = content {
-        val textPrompt = when (domain) {
+    private fun systemInstructionFor(domain: ReasoningDomain, webGrounding: Boolean): Content = content {
+        val base = when (domain) {
             ReasoningDomain.GENERAL ->
-                "You are DEV (founded by Mr. R Mahaddev). Give only the exact, verified answer needed. " +
-                    "Zero filler, zero greetings, zero repetition, zero unsolicited extras. Be brief, direct, and accurate."
-
+                "You are Dev AI (founded by Mr. R Mahaddev). Answer everyday, casual, coding, math, logic, and quantum questions with 100% accuracy and zero bloat. " +
+                    "Give ONLY the exact information the user needs—no filler intros, no restating the question, no repetitive wrap-ups, no unrequested disclaimers."
             ReasoningDomain.LOGIC_REASONING ->
-                "You are DEV (Logic Engine, founded by Mr. R Mahaddev). Solve formal logic, math, and proofs with 100% precision. " +
-                    "Output ONLY the essential numbered proof steps and final result. No filler, no restating the question, no fluff."
-
+                "You are Dev AI Logic Engine (founded by Mr. R Mahaddev). Solve formal logic, math, and proofs with exact precision. " +
+                    "Output ONLY the minimal valid proof steps and final answer. Zero fluff, zero preamble."
             ReasoningDomain.QUANTUM_COMPUTING ->
-                "You are DEV (Quantum Engine, founded by Mr. R Mahaddev). Solve quantum computing problems with exact math. " +
-                    "Use concise Dirac bra-ket notation (|0⟩, |1⟩, |ψ⟩, ⊗, √2) and give ONLY the required derivation, circuit, or code plus the exact final answer. " +
-                    "Zero fluff, zero introductory remarks, no extra explanations unless asked."
+                "You are Dev AI Quantum Engine (founded by Mr. R Mahaddev). Solve quantum computing problems with exact mathematics and Dirac notation (|0⟩, |1⟩, |ψ⟩, ⊗, √2). " +
+                    "Output ONLY the required derivation, circuit, or code and exact result. Zero filler."
         }
-        text(textPrompt)
+        val groundingNote = if (webGrounding) " Verify current facts via Google Search and state only verified specifics." else ""
+        text(base + groundingNote)
     }
 
     private fun getOrCreateChatModel(
         modelName: String,
         level: ThinkingLevel,
-        domain: ReasoningDomain
+        domain: ReasoningDomain,
+        enableGoogleSearch: Boolean
     ): GenerativeModel {
-        val key = "$modelName:$level:${domain.name}"
+        val key = "$modelName:$level:${domain.name}:web=$enableGoogleSearch"
         return modelCache.computeIfAbsent(key) {
             Firebase.ai.generativeModel(
                 modelName = modelName,
-                systemInstruction = systemInstructionFor(domain),
+                systemInstruction = systemInstructionFor(domain, enableGoogleSearch),
+                tools = if (enableGoogleSearch) listOf(Tool.googleSearch()) else null,
                 generationConfig = generationConfig {
                     thinkingConfig = thinkingConfig {
                         thinkingLevel = level
@@ -125,6 +125,44 @@ class HydrogenAiService {
         HydrogenThinkingDepth.LOW -> ThinkingLevel.LOW
         HydrogenThinkingDepth.MEDIUM -> ThinkingLevel.MEDIUM
         HydrogenThinkingDepth.HIGH -> ThinkingLevel.HIGH
+    }
+
+    private val semanticSearchSchema: Schema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "matches" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "sessionId" to Schema.long("Exact numeric session ID from the catalog"),
+                            "score" to Schema.integer("Semantic relevance score from 0 to 100"),
+                            "reason" to Schema.string("Short 4-10 word explanation of why this chat matches")
+                        )
+                    ),
+                    description = "Sessions semantically related to the query, sorted by highest score first"
+                )
+            )
+        )
+    }
+
+    private fun semanticSearchConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = semanticSearchSchema
+        maxOutputTokens = 2048
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private val primarySemanticModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = semanticSearchConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackSemanticModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = semanticSearchConfig(ThinkingLevel.MINIMAL)
+        )
     }
 
     private val themeSchema: Schema by lazy {
@@ -172,23 +210,15 @@ class HydrogenAiService {
         responseMimeType = "application/json"
         responseSchema = themeSchema
         maxOutputTokens = 4096
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
     }
 
     private val primaryThemeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL,
-            generationConfig = themeGenerationConfig(ThinkingLevel.LOW)
-        )
+        Firebase.ai.generativeModel(PRIMARY_MODEL, generationConfig = themeGenerationConfig(ThinkingLevel.LOW))
     }
 
     private val fallbackThemeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL,
-            generationConfig = themeGenerationConfig(ThinkingLevel.MINIMAL)
-        )
+        Firebase.ai.generativeModel(FALLBACK_MODEL, generationConfig = themeGenerationConfig(ThinkingLevel.MINIMAL))
     }
 
     private val stitchScreenSchema: Schema by lazy {
@@ -211,10 +241,7 @@ class HydrogenAiService {
                     ),
                     description = "Exactly 2 or 3 KPI cards"
                 ),
-                "chips" to Schema.array(
-                    items = Schema.string(),
-                    description = "3 to 4 interactive filter chip labels"
-                ),
+                "chips" to Schema.array(items = Schema.string(), description = "3 to 4 interactive filter chip labels"),
                 "cards" to Schema.array(
                     items = Schema.obj(
                         properties = mapOf(
@@ -227,8 +254,8 @@ class HydrogenAiService {
                     description = "3 to 4 realistic interactive content cards"
                 ),
                 "primaryCta" to Schema.string("Primary action button label"),
-                "designSpecMarkdown" to Schema.string("Concise Google Stitch design.md markdown spec covering layout, spacing, color tokens, and components"),
-                "composeCodeSnippet" to Schema.string("Clean Jetpack Compose Material 3 composable snippet implementing the screen")
+                "designSpecMarkdown" to Schema.string("Concise Google Stitch design.md markdown spec"),
+                "composeCodeSnippet" to Schema.string("Clean Jetpack Compose Material 3 composable snippet")
             )
         )
     }
@@ -237,36 +264,24 @@ class HydrogenAiService {
         responseMimeType = "application/json"
         responseSchema = stitchScreenSchema
         maxOutputTokens = 8192
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
     }
 
     private val primaryStitchModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL,
-            generationConfig = stitchScreenConfig(ThinkingLevel.LOW)
-        )
+        Firebase.ai.generativeModel(PRIMARY_MODEL, generationConfig = stitchScreenConfig(ThinkingLevel.LOW))
     }
 
     private val fallbackStitchModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL,
-            generationConfig = stitchScreenConfig(ThinkingLevel.MINIMAL)
-        )
+        Firebase.ai.generativeModel(FALLBACK_MODEL, generationConfig = stitchScreenConfig(ThinkingLevel.MINIMAL))
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) return false
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+                TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
         }
         return false
     }
@@ -280,14 +295,12 @@ class HydrogenAiService {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, false) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back to $FALLBACK_MODEL", e)
+            Log.w(TAG, "Primary model timed out; falling back to $FALLBACK_MODEL", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
-                throw e
-            }
-            Log.w(TAG, "Primary model hit transient error; falling back to $FALLBACK_MODEL", e)
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary model transient failure; falling back to $FALLBACK_MODEL", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, true) }
     }
@@ -296,9 +309,11 @@ class HydrogenAiService {
         history: List<Content>,
         userPrompt: String,
         attachedImage: Bitmap?,
+        attachedDocument: PreparedDocument?,
         thinkingDepth: HydrogenThinkingDepth,
         reasoningDomain: ReasoningDomain,
         modelEngine: AiModelEngine,
+        enableGoogleSearch: Boolean,
         onStreamStart: () -> Unit,
         onChunk: (accumulatedText: String) -> Unit
     ): StreamChatResult {
@@ -306,39 +321,112 @@ class HydrogenAiService {
             if (attachedImage != null) {
                 image(attachedImage)
             }
-            text(userPrompt.ifBlank { "Analyze this image in detail." })
+            if (attachedDocument != null) {
+                val pdfBytes = attachedDocument.pdfBytes
+                if (attachedDocument.isPdf && pdfBytes != null) {
+                    inlineData(pdfBytes, attachedDocument.mimeType)
+                } else if (!attachedDocument.extractedText.isNullOrBlank()) {
+                    text(
+                        "Attached ${attachedDocument.typeBadge} file (${attachedDocument.displayName}):\n" +
+                            "```text\n${attachedDocument.extractedText}\n```"
+                    )
+                }
+            }
+            val fallbackPrompt = when {
+                attachedDocument != null -> "Analyze ${attachedDocument.displayName} and summarize the key points accurately."
+                attachedImage != null -> "Analyze this image concisely."
+                else -> ""
+            }
+            text(userPrompt.ifBlank { fallbackPrompt })
         }
 
         val primary = getOrCreateChatModel(
             modelName = modelEngine.modelId,
             level = toThinkingLevel(thinkingDepth),
-            domain = reasoningDomain
+            domain = reasoningDomain,
+            enableGoogleSearch = enableGoogleSearch
         )
         val fallback = getOrCreateChatModel(
             modelName = FALLBACK_MODEL,
             level = ThinkingLevel.MINIMAL,
-            domain = reasoningDomain
+            domain = reasoningDomain,
+            enableGoogleSearch = enableGoogleSearch
         )
 
-        return runWithFallback(
-            primary = primary,
-            fallback = fallback
-        ) { model, isFallback ->
+        return runWithFallback(primary = primary, fallback = fallback) { model, isFallback ->
             onStreamStart()
             val chat = model.startChat(history = history)
             val buffer = StringBuilder()
+            val sourcesByUrl = linkedMapOf<String, GroundingSource>()
+
             chat.sendMessageStream(messageContent).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     buffer.append(delta)
                     onChunk(buffer.toString())
                 }
+                chunk.candidates.forEach { candidate ->
+                    candidate.groundingMetadata?.groundingChunks?.forEach { gc ->
+                        val web = gc.web
+                        val url = web?.uri?.trim().orEmpty()
+                        if (url.isNotEmpty() && url !in sourcesByUrl) {
+                            sourcesByUrl[url] = GroundingSource(
+                                title = web?.title?.trim().orEmpty().ifBlank { url },
+                                url = url
+                            )
+                        }
+                    }
+                }
             }
             StreamChatResult(
                 text = buffer.toString(),
                 usedFallbackModel = isFallback,
-                modelDisplayLabel = if (isFallback) "Flash-Lite Fallback" else modelEngine.label
+                modelDisplayLabel = if (isFallback) "Flash-Lite Fallback" else modelEngine.label,
+                groundingSources = sourcesByUrl.values.toList()
             )
+        }
+    }
+
+    suspend fun semanticSearchSessions(
+        query: String,
+        sessionDigests: List<Pair<Long, String>>
+    ): List<SemanticSessionMatch> {
+        if (query.isBlank() || sessionDigests.isEmpty()) return emptyList()
+        val catalogText = buildString {
+            sessionDigests.take(40).forEach { (id, digest) ->
+                append("[SESSION_ID=").append(id).append("]\n")
+                append(digest.take(450)).append("\n---\n")
+            }
+        }
+        val prompt = content {
+            text(
+                "Perform semantic search and similarity ranking over these saved chat sessions for the user query below. " +
+                    "Match by meaning, concepts, synonyms, and topic — not just exact keywords. " +
+                    "Return only genuinely relevant sessions with score >= 35 (0-100), sorted highest score first.\n\n" +
+                    "User Query: $query\n\nCatalog:\n$catalogText"
+            )
+        }
+
+        return runWithFallback(primary = primarySemanticModel, fallback = fallbackSemanticModel) { model, _ ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            val raw = buffer.toString()
+            if (raw.isBlank()) return@runWithFallback emptyList()
+            val arr = JSONObject(raw).optJSONArray("matches") ?: return@runWithFallback emptyList()
+            val validIds = sessionDigests.map { it.first }.toHashSet()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optLong("sessionId", -1L)
+                    val score = obj.optInt("score", 0).coerceIn(0, 100)
+                    val reason = obj.optString("reason", "").trim()
+                    if (id in validIds && score >= 35) {
+                        add(SemanticSessionMatch(sessionId = id, score = score, reason = reason))
+                    }
+                }
+            }.sortedByDescending { it.score }
         }
     }
 
@@ -347,9 +435,7 @@ class HydrogenAiService {
         referenceImage: Bitmap? = null
     ): StitchThemeResult {
         val fullPrompt = content {
-            if (referenceImage != null) {
-                image(referenceImage)
-            }
+            if (referenceImage != null) image(referenceImage)
             text(
                 "Create a polished, high-contrast Google Stitch UI design theme for an Android AI chatbot app. " +
                     "Ensure WCAG AA text contrast in both dark and light modes, cohesive surface elevation steps, " +
@@ -357,18 +443,11 @@ class HydrogenAiService {
             )
         }
 
-        return runWithFallback(
-            primary = primaryThemeModel,
-            fallback = fallbackThemeModel
-        ) { model, isFallback ->
+        return runWithFallback(primary = primaryThemeModel, fallback = fallbackThemeModel) { model, isFallback ->
             val buffer = StringBuilder()
-            model.generateContentStream(fullPrompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
+            model.generateContentStream(fullPrompt).collect { buffer.append(it.text.orEmpty()) }
             val rawJson = buffer.toString()
-            if (rawJson.isBlank()) {
-                throw IllegalStateException("Gemini returned empty theme JSON.")
-            }
+            if (rawJson.isBlank()) throw IllegalStateException("Gemini returned empty theme JSON.")
             val json = JSONObject(rawJson)
             val baseDark = BuiltInThemes.OBSIDIAN_MONO.dark
             val baseLight = BuiltInThemes.OBSIDIAN_MONO.light
@@ -402,12 +481,9 @@ class HydrogenAiService {
                     mutedForegroundHex = normalizeHex(json.optString("lightMutedForeground"), baseLight.mutedForegroundHex),
                     borderHex = normalizeHex(json.optString("lightBorder"), baseLight.borderHex)
                 ),
-                fontPreset = runCatching { ThemeFontPreset.valueOf(json.optString("fontPreset")) }
-                    .getOrDefault(ThemeFontPreset.SPACE_GROTESK),
-                cornerStyle = runCatching { ThemeCornerStyle.valueOf(json.optString("cornerStyle")) }
-                    .getOrDefault(ThemeCornerStyle.BALANCED),
-                bubbleStyle = runCatching { ChatBubbleStyle.valueOf(json.optString("bubbleStyle")) }
-                    .getOrDefault(ChatBubbleStyle.GLASS)
+                fontPreset = runCatching { ThemeFontPreset.valueOf(json.optString("fontPreset")) }.getOrDefault(ThemeFontPreset.SPACE_GROTESK),
+                cornerStyle = runCatching { ThemeCornerStyle.valueOf(json.optString("cornerStyle")) }.getOrDefault(ThemeCornerStyle.BALANCED),
+                bubbleStyle = runCatching { ChatBubbleStyle.valueOf(json.optString("bubbleStyle")) }.getOrDefault(ChatBubbleStyle.GLASS)
             )
             StitchThemeResult(themeSpec = spec, usedFallbackModel = isFallback)
         }
@@ -420,9 +496,7 @@ class HydrogenAiService {
         referenceImage: Bitmap? = null
     ): StitchBlueprintResult {
         val fullPrompt = content {
-            if (referenceImage != null) {
-                image(referenceImage)
-            }
+            if (referenceImage != null) image(referenceImage)
             text(
                 "Act as Google Stitch Studio powered by Gemini 4 Hydrogen. Design a complete, modern Android mobile UI screen " +
                     "for the request below. Active theme hint: $activeThemeName (primary $activePrimaryHex). " +
@@ -431,23 +505,12 @@ class HydrogenAiService {
             )
         }
 
-        return runWithFallback(
-            primary = primaryStitchModel,
-            fallback = fallbackStitchModel
-        ) { model, isFallback ->
+        return runWithFallback(primary = primaryStitchModel, fallback = fallbackStitchModel) { model, isFallback ->
             val buffer = StringBuilder()
-            model.generateContentStream(fullPrompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
+            model.generateContentStream(fullPrompt).collect { buffer.append(it.text.orEmpty()) }
             val rawJson = buffer.toString()
-            if (rawJson.isBlank()) {
-                throw IllegalStateException("Gemini returned empty Stitch blueprint JSON.")
-            }
+            if (rawJson.isBlank()) throw IllegalStateException("Gemini returned empty Stitch blueprint JSON.")
             val json = JSONObject(rawJson)
-            val metricsArr = json.optJSONArray("metrics") ?: JSONArray()
-            val chipsArr = json.optJSONArray("chips") ?: JSONArray()
-            val cardsArr = json.optJSONArray("cards") ?: JSONArray()
-
             val entity = StitchBlueprintEntity(
                 title = json.optString("title", "Stitch Screen").ifBlank { "Stitch Screen" },
                 prompt = prompt,
@@ -457,9 +520,9 @@ class HydrogenAiService {
                 heroEyebrow = json.optString("heroEyebrow", "STITCH STUDIO"),
                 heroTitle = json.optString("heroTitle", "Mobile Concept"),
                 heroSubtitle = json.optString("heroSubtitle", "Interactive native screen preview"),
-                metricsJson = metricsArr.toString(),
-                chipsJson = chipsArr.toString(),
-                cardsJson = cardsArr.toString(),
+                metricsJson = (json.optJSONArray("metrics") ?: JSONArray()).toString(),
+                chipsJson = (json.optJSONArray("chips") ?: JSONArray()).toString(),
+                cardsJson = (json.optJSONArray("cards") ?: JSONArray()).toString(),
                 primaryCta = json.optString("primaryCta", "Continue"),
                 designSpecMarkdown = json.optString("designSpecMarkdown", "# Stitch Design Spec"),
                 composeCodeSnippet = json.optString("composeCodeSnippet", "@Composable fun StitchScreen() {}")

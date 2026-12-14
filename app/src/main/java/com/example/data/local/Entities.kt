@@ -19,6 +19,7 @@ enum class HydrogenThinkingDepth(val label: String, val badge: String) {
 @Entity(tableName = "chat_sessions")
 data class ChatSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = java.util.UUID.randomUUID().toString(),
     val title: String,
     val thinkingDepth: String = HydrogenThinkingDepth.LOW.name,
     val createdAt: Long = System.currentTimeMillis(),
@@ -39,10 +40,14 @@ data class ChatSessionEntity(
 )
 data class ChatMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = java.util.UUID.randomUUID().toString(),
     val sessionId: Long,
     val role: String, // "user" or "model"
     val content: String,
     val imageUri: String? = null,
+    val attachmentName: String? = null,
+    val attachmentMimeType: String? = null,
+    val groundingSourcesJson: String? = null,
     val usedFallbackModel: Boolean = false,
     val isError: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
