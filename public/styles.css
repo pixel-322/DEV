@@ -466,6 +466,39 @@ body {
   margin-left: 4px;
 }
 
+.error-card {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(147, 0, 10, 0.28);
+  border-color: rgba(255, 180, 171, 0.55);
+}
+
+.error-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #ffdad6;
+}
+
+.error-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.retry-mini {
+  background: rgba(255, 180, 171, 0.16);
+  border: 1px solid rgba(255, 180, 171, 0.55);
+  color: var(--error);
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
 /* Composer */
 .composer-wrap {
   padding: 6px 12px 12px;

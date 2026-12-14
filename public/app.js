@@ -36,6 +36,7 @@
   let deepThink = false;
   let webSearch = false;
   let isBusy = false;
+  let lastError = null;
   let deferredInstallPrompt = null;
   let toastTimer = null;
   let recognition = null;
@@ -95,7 +96,7 @@
       if (data && data.configured === false) {
         els.statusBanner.dataset.mode = 'setup';
         els.statusBanner.textContent =
-          'Admin setup: add GEMINI_API_KEY in Vercel → Project Settings → Environment Variables, then redeploy.';
+          'One-time Vercel setup: add a free GEMINI_API_KEY (from aistudio.google.com/apikey) in Vercel → Settings → Environment Variables, then click Redeploy.';
         els.statusBanner.classList.remove('hidden');
       }
     } catch (_) {
@@ -262,7 +263,7 @@
   function renderMessages() {
     const session = getActiveSession();
     const msgs = session ? session.messages : [];
-    const hasContent = msgs.length > 0 || isBusy;
+    const hasContent = msgs.length > 0 || isBusy || Boolean(lastError);
 
     els.emptyHero.classList.toggle('hidden', hasContent);
     els.messagesFeed.classList.toggle('hidden', !hasContent);
@@ -382,6 +383,49 @@
       els.messagesFeed.appendChild(row);
     }
 
+    if (lastError && !isBusy) {
+      const errRow = document.createElement('div');
+      errRow.className = 'msg-row model';
+      const errCard = document.createElement('div');
+      errCard.className = 'error-card surface-25d';
+
+      const errText = document.createElement('div');
+      errText.className = 'error-text';
+      errText.textContent = lastError.message;
+
+      const actions = document.createElement('div');
+      actions.className = 'error-actions';
+
+      const dismissBtn = document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'copy-mini';
+      dismissBtn.textContent = 'Dismiss';
+      dismissBtn.addEventListener('click', () => {
+        lastError = null;
+        renderAll();
+      });
+
+      actions.appendChild(dismissBtn);
+
+      if (lastError.retryPrompt) {
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'retry-mini';
+        retryBtn.textContent = 'Retry';
+        const promptToRetry = lastError.retryPrompt;
+        retryBtn.addEventListener('click', () => {
+          lastError = null;
+          sendPrompt(promptToRetry);
+        });
+        actions.appendChild(retryBtn);
+      }
+
+      errCard.appendChild(errText);
+      errCard.appendChild(actions);
+      errRow.appendChild(errCard);
+      els.messagesFeed.appendChild(errRow);
+    }
+
     els.messagesFeed.scrollTop = els.messagesFeed.scrollHeight;
   }
 
@@ -428,6 +472,7 @@
     saveSessions();
 
     els.promptInput.value = '';
+    lastError = null;
     isBusy = true;
     renderAll();
 
@@ -459,7 +504,9 @@
       session.updatedAt = Date.now();
       saveSessions();
     } catch (err) {
-      showToast((err && err.message) || 'Could not reach Dev AI');
+      const msg = (err && err.message) || 'Could not reach Dev AI';
+      lastError = { message: msg, retryPrompt: text };
+      showToast(msg);
     } finally {
       isBusy = false;
       renderAll();

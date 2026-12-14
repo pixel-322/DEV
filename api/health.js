@@ -4,8 +4,16 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+  const hasKey = Boolean(
+    (
+      process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_API_KEY ||
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+      ''
+    ).trim()
+  );
   return res.status(200).json({
     ok: true,
-    configured: Boolean((process.env.GEMINI_API_KEY || '').trim())
+    configured: hasKey
   });
 };

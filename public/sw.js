@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dev-ai-obsidian-v1';
+const CACHE_NAME = 'dev-ai-obsidian-v2';
 const APP_SHELL = [
   '/',
   '/index.html',

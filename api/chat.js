@@ -1,5 +1,5 @@
-const PRIMARY_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').replace(/[^a-zA-Z0-9._-]/g, '');
-const FALLBACK_MODEL = 'gemini-2.5-flash-lite';
+const PRIMARY_MODEL = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').replace(/[^a-zA-Z0-9._-]/g, '');
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 const SYSTEM_PROMPTS = {
   GENERAL:
@@ -25,17 +25,31 @@ function sanitizeHistory(rawHistory) {
 }
 
 async function callGemini({ apiKey, model, contents, systemText, deepThink, webSearch }) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const isVertexExpress = apiKey.startsWith('AQ.');
+  const endpoint = isVertexExpress
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+  const isLiteModel = model.includes('flash-lite');
+  const thinkingLevel = isLiteModel ? 'MINIMAL' : deepThink ? 'HIGH' : 'LOW';
   const payload = {
-    system_instruction: { parts: [{ text: systemText }] },
     contents,
     generationConfig: {
       temperature: deepThink ? 0.35 : 0.65,
-      maxOutputTokens: deepThink ? 4096 : 2048
+      maxOutputTokens: deepThink ? 4096 : 2048,
+      thinkingConfig: { thinkingLevel }
     }
   };
-  if (webSearch) {
-    payload.tools = [{ google_search: {} }];
+  if (isVertexExpress) {
+    payload.systemInstruction = { parts: [{ text: systemText }] };
+    if (webSearch) {
+      payload.tools = [{ googleSearch: {} }];
+    }
+  } else {
+    payload.system_instruction = { parts: [{ text: systemText }] };
+    if (webSearch) {
+      payload.tools = [{ google_search: {} }];
+    }
   }
 
   const response = await fetch(endpoint, {
@@ -70,7 +84,8 @@ async function callGemini({ apiKey, model, contents, systemText, deepThink, webS
     ? candidate.content.parts
     : [];
   const text = parts
-    .map((p) => (p && typeof p.text === 'string' ? p.text : ''))
+    .filter((p) => p && !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
     .join('')
     .trim();
 
@@ -101,15 +116,29 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+    ''
+  ).trim();
   if (!apiKey) {
     return res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured in Vercel Project Settings → Environment Variables.',
+      error: 'GEMINI_API_KEY is not set in Vercel yet. Add it in Vercel → Settings → Environment Variables, then Redeploy.',
       needsSetup: true
     });
   }
 
-  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  let body = {};
+  if (typeof req.body === 'string') {
+    try {
+      body = JSON.parse(req.body);
+    } catch (_) {
+      return res.status(400).json({ error: 'Invalid JSON request body.' });
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    body = req.body;
+  }
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) {
     return res.status(400).json({ error: 'Prompt is required.' });
@@ -152,8 +181,16 @@ module.exports = async function handler(req, res) {
     });
   } catch (primaryErr) {
     const status = primaryErr && primaryErr.status;
-    const isTransient = status === 429 || status === 503 || status === 504 || (primaryErr && primaryErr.name === 'TimeoutError');
-    if (!isTransient || PRIMARY_MODEL === FALLBACK_MODEL) {
+    const msgLower = ((primaryErr && primaryErr.message) || '').toLowerCase();
+    const shouldFallback =
+      status === 404 ||
+      status === 429 ||
+      status === 503 ||
+      status === 504 ||
+      (primaryErr && primaryErr.name === 'TimeoutError') ||
+      msgLower.includes('no longer available') ||
+      msgLower.includes('not found');
+    if (!shouldFallback || PRIMARY_MODEL === FALLBACK_MODEL) {
       return res.status(status && status >= 400 && status < 600 ? status : 502).json({
         error: (primaryErr && primaryErr.message) || 'AI request failed.'
       });
