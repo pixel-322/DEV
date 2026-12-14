@@ -146,7 +146,7 @@ fun SettingsScreen(
             }
             pendingExport = payload
             when (format) {
-                ChatExportFormat.MARKDOWN -> saveMarkdownLauncher.launch(payload.fileName)
+                ChatExportFormat.MARKDOWN, ChatExportFormat.PLAIN_TEXT -> saveMarkdownLauncher.launch(payload.fileName)
                 ChatExportFormat.JSON -> saveJsonLauncher.launch(payload.fileName)
             }
         }

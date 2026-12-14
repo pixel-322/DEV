@@ -46,11 +46,19 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable", "overloaded", "high demand", "resource exhausted",
     "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded"
 )
+private val DEEP_STEM_REGEX = Regex(
+    "\\b(?:qubit|bloch|bell|ghz|hadamard|cnot|entangl\\w*|eigen\\w*|determinant|matrix|matrices|" +
+        "integral|derivative|calculus|qalr|vcar|proof|theorem|syllogism|cipher|aes|rsa|kyber|" +
+        "ml-kem|post-quantum|cryptograph\\w*|algorithm|complexity|equation|simulate|circuit|" +
+        "refactor|debug|architect\\w*)\\b",
+    RegexOption.IGNORE_CASE
+)
 
 enum class ReasoningDomain(val label: String, val badge: String) {
     GENERAL("Standard", "DEV"),
     LOGIC_REASONING("Logic", "LOGIC"),
-    QUANTUM_COMPUTING("Quantum", "Q")
+    QUANTUM_COMPUTING("Quantum", "Q"),
+    CRYPTO_SECURITY("Crypto", "SEC")
 }
 
 enum class AiModelEngine(val label: String, val shortBadge: String, val modelId: String) {
@@ -95,6 +103,9 @@ class HydrogenAiService {
             ReasoningDomain.QUANTUM_COMPUTING ->
                 "You are Dev AI Quantum Engine (founded by Mr. R Mahaddev). Solve quantum computing problems with exact mathematics and Dirac notation (|0⟩, |1⟩, |ψ⟩, ⊗, √2). " +
                     "Output ONLY the required derivation, circuit, or code and exact result. Zero filler."
+            ReasoningDomain.CRYPTO_SECURITY ->
+                "You are Dev AI Cryptography & Security Engine (founded by Mr. R Mahaddev). Focus on modern symmetric/asymmetric cryptography, NIST post-quantum standards (ML-KEM, ML-DSA, SLH-DSA), and secure architecture. " +
+                    "Output ONLY accurate technical guidance and threat models. Zero fluff."
         }
         val groundingNote = if (webGrounding) " Verify current facts via Google Search and state only verified specifics." else ""
         text(base + groundingNote)
@@ -305,6 +316,22 @@ class HydrogenAiService {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, true) }
     }
 
+    private fun shouldUseFastLane(
+        userPrompt: String,
+        reasoningDomain: ReasoningDomain,
+        thinkingDepth: HydrogenThinkingDepth,
+        hasImage: Boolean,
+        hasDocument: Boolean,
+        enableGoogleSearch: Boolean
+    ): Boolean {
+        if (reasoningDomain != ReasoningDomain.GENERAL) return false
+        if (thinkingDepth != HydrogenThinkingDepth.LOW) return false
+        if (hasImage || hasDocument || enableGoogleSearch) return false
+        val trimmed = userPrompt.trim()
+        if (trimmed.length > 220) return false
+        return !DEEP_STEM_REGEX.containsMatchIn(trimmed)
+    }
+
     suspend fun streamChatTurn(
         history: List<Content>,
         userPrompt: String,
@@ -340,18 +367,46 @@ class HydrogenAiService {
             text(userPrompt.ifBlank { fallbackPrompt })
         }
 
-        val primary = getOrCreateChatModel(
-            modelName = modelEngine.modelId,
-            level = toThinkingLevel(thinkingDepth),
-            domain = reasoningDomain,
+        val fastLane = shouldUseFastLane(
+            userPrompt = userPrompt,
+            reasoningDomain = reasoningDomain,
+            thinkingDepth = thinkingDepth,
+            hasImage = attachedImage != null,
+            hasDocument = attachedDocument != null,
             enableGoogleSearch = enableGoogleSearch
         )
-        val fallback = getOrCreateChatModel(
-            modelName = FALLBACK_MODEL,
-            level = ThinkingLevel.MINIMAL,
-            domain = reasoningDomain,
-            enableGoogleSearch = enableGoogleSearch
-        )
+
+        val primary = if (fastLane) {
+            getOrCreateChatModel(
+                modelName = FALLBACK_MODEL,
+                level = ThinkingLevel.MINIMAL,
+                domain = reasoningDomain,
+                enableGoogleSearch = false
+            )
+        } else {
+            getOrCreateChatModel(
+                modelName = modelEngine.modelId,
+                level = toThinkingLevel(thinkingDepth),
+                domain = reasoningDomain,
+                enableGoogleSearch = enableGoogleSearch
+            )
+        }
+        val fallback = if (fastLane) {
+            getOrCreateChatModel(
+                modelName = modelEngine.modelId,
+                level = ThinkingLevel.LOW,
+                domain = reasoningDomain,
+                enableGoogleSearch = false
+            )
+        } else {
+            // Drop Google Search on fallback so Search quota limits never cascade into a second 429
+            getOrCreateChatModel(
+                modelName = FALLBACK_MODEL,
+                level = ThinkingLevel.MINIMAL,
+                domain = reasoningDomain,
+                enableGoogleSearch = false
+            )
+        }
 
         return runWithFallback(primary = primary, fallback = fallback) { model, isFallback ->
             onStreamStart()
@@ -378,12 +433,36 @@ class HydrogenAiService {
                     }
                 }
             }
+            val displayLabel = when {
+                fastLane && !isFallback -> "Gemini 3.5 Flash Lite"
+                fastLane && isFallback -> modelEngine.label
+                !fastLane && isFallback -> "Gemini 3.5 Flash Lite"
+                else -> modelEngine.label
+            }
             StreamChatResult(
                 text = buffer.toString(),
-                usedFallbackModel = isFallback,
-                modelDisplayLabel = if (isFallback) "Flash-Lite Fallback" else modelEngine.label,
+                usedFallbackModel = !fastLane && isFallback,
+                modelDisplayLabel = displayLabel,
                 groundingSources = sourcesByUrl.values.toList()
             )
+        }
+    }
+
+    companion object {
+        fun formatUserError(error: Throwable): String {
+            val raw = error.message.orEmpty()
+            val lower = raw.lowercase()
+            return when {
+                error is QuotaExceededException || "429" in lower || "resource_exhausted" in lower || "quota" in lower || "rate limit" in lower ->
+                    "Online Gemini is temporarily rate-limited. Wait a few seconds and retry, or disable Web Search."
+                error is RequestTimeoutException || "timeout" in lower || "deadline" in lower ->
+                    "The response timed out. Try again or switch to a shorter reasoning depth."
+                "network" in lower || "unable to resolve host" in lower || "offline" in lower ->
+                    "No internet connection detected. Check your network or use local math & quantum tools."
+                else ->
+                    raw.replace(Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL), "").trim()
+                        .ifBlank { "Unable to reach Gemini right now. Please try again." }
+            }
         }
     }
 

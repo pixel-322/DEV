@@ -137,11 +137,14 @@ class DevRepository(
         chatDao.deleteAllSessions()
     }
 
-    suspend fun buildSessionExport(sessionId: Long, format: ChatExportFormat): ChatExportPayload? {
+    suspend fun buildSessionExport(sessionId: Long, format: ChatExportFormat): ChatExportPayload? =
+        buildSessionExport(sessionId, ChatExportOptions(format = format))
+
+    suspend fun buildSessionExport(sessionId: Long, options: ChatExportOptions): ChatExportPayload? {
         val session = chatDao.getSessionById(sessionId) ?: return null
         val messages = chatDao.getMessagesSnapshot(sessionId)
         if (messages.isEmpty()) return null
-        return ChatExportFormatter.exportSingleSession(session, messages, format)
+        return ChatExportFormatter.exportSingleSession(session, messages, options)
     }
 
     suspend fun buildAllChatsExport(format: ChatExportFormat): ChatExportPayload? {

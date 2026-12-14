@@ -3,132 +3,225 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0C0E12" />
+  <meta name="theme-color" content="#050507" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Dev AI" />
-  <meta name="description" content="Dev AI — Precision Obsidian AI workspace by Mr. R Mahaddev. Free to install and use." />
+  <meta name="description" content="Dev AI — Fast hybrid Gemini & in-browser WebGPU/Wasm offline neural AI workbench by Mahaddev." />
   <title>Dev AI</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Mulish:wght@500;600;700&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Mulish:wght@500;600;700&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
 
-  <aside id="sidebar" class="sidebar" aria-label="Chat history">
+  <aside id="sidebar" class="sidebar" aria-label="Chat history and offline vault">
     <div class="sidebar-header">
       <div class="brand-lockup">
         <img src="/icon-192.png" alt="Dev AI" class="brand-icon" />
         <div>
           <div class="brand-title">Dev AI</div>
-          <div class="brand-sub">Founded by Mr. R Mahaddev</div>
+          <div class="brand-sub">Created by Mahaddev</div>
         </div>
       </div>
-      <button id="close-drawer-btn" class="icon-btn" aria-label="Close menu">&times;</button>
+      <button id="close-drawer-btn" class="icon-btn" type="button" aria-label="Close menu">&times;</button>
     </div>
 
-    <button id="drawer-new-chat-btn" class="new-chat-pill surface-25d">
+    <button id="drawer-new-chat-btn" class="new-chat-pill" type="button">
       <span>+</span>
       <span>New chat</span>
     </button>
 
     <input id="history-search" type="search" class="search-input" placeholder="Search recent chats…" autocomplete="off" />
 
-    <div class="sidebar-section-label">Recent</div>
+    <div class="sidebar-section-label">Recent Chats</div>
     <div id="session-list" class="session-list"></div>
 
+    <div class="vault-section">
+      <div class="vault-head">
+        <span class="sidebar-section-label">Offline Vault (AES-256)</span>
+        <button id="vault-upload-btn" class="mini-pill-btn" type="button">+ Note</button>
+        <input id="vault-file-input" type="file" accept=".txt,.md,text/plain,text/markdown" class="hidden" />
+      </div>
+      <div class="vault-packs">
+        <label class="vault-check"><input id="pack-quantum" type="checkbox" checked /> Quantum Pack</label>
+        <label class="vault-check"><input id="pack-pqc" type="checkbox" checked /> Post-Quantum Crypto</label>
+      </div>
+      <div id="vault-doc-list" class="vault-doc-list"></div>
+    </div>
+
     <div class="sidebar-footer">
-      <button id="export-all-md-btn" class="sidebar-action">Export All (.md)</button>
-      <button id="export-all-json-btn" class="sidebar-action">Export All (.json)</button>
-      <button id="clear-all-btn" class="sidebar-action danger">Clear All Chats</button>
+      <div class="sidebar-footer-row">
+        <button id="export-all-md-btn" class="sidebar-action" type="button">Export All (.md)</button>
+        <button id="export-all-json-btn" class="sidebar-action" type="button">All (.json)</button>
+      </div>
+      <button id="clear-all-btn" class="sidebar-action danger" type="button">Clear All Chats</button>
     </div>
   </aside>
 
   <main class="app-shell">
     <header class="top-bar">
-      <button id="open-drawer-btn" class="icon-btn" aria-label="Open menu">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <button id="open-drawer-btn" class="icon-btn" type="button" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
 
-      <div class="model-pill surface-25d">
-        <span id="status-dot" class="status-dot online"></span>
-        <span>Dev AI • Free</span>
+      <div class="engine-switch" role="group" aria-label="AI Engine Mode">
+        <button id="mode-online-btn" class="engine-seg active online" type="button">Online Gemini</button>
+        <button id="mode-offline-btn" class="engine-seg offline" type="button">Local Offline (Free)</button>
       </div>
 
       <div class="top-actions">
-        <button id="install-app-btn" class="install-pill surface-25d" aria-label="Install Dev AI">
+        <button id="install-app-btn" class="install-pill" type="button" aria-label="Install Dev AI">
           Install App
         </button>
-        <button id="export-chat-btn" class="icon-btn hidden" aria-label="Export current chat" title="Export chat (.md)">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <button id="export-chat-btn" class="icon-btn hidden" type="button" aria-label="Export current chat" title="Export session">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </button>
-        <button id="header-new-chat-btn" class="icon-btn" aria-label="New chat" title="New chat">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        <button id="header-new-chat-btn" class="icon-btn" type="button" aria-label="New chat" title="New chat">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
         </button>
       </div>
     </header>
 
     <div id="status-banner" class="status-banner hidden" role="status"></div>
 
+    <!-- Single-line inline Offline Neural Engine bar (shown in Local Offline Mode) -->
+    <div id="neural-bar" class="neural-bar hidden">
+      <div class="neural-bar-main">
+        <span id="neural-status-text" class="neural-status-text">Local Qwen2.5-0.5B Neural (WebGPU / Wasm) · Not loaded</span>
+        <div class="neural-bar-actions">
+          <span id="neural-progress-label" class="mono-num hidden">0%</span>
+          <button id="neural-load-btn" class="neural-action-btn" type="button">Load Local AI (~350 MB)</button>
+          <button id="neural-unload-btn" class="neural-unload-btn hidden" type="button">Unload</button>
+        </div>
+      </div>
+      <div id="neural-progress-track" class="neural-progress-track hidden">
+        <div id="neural-progress-fill" class="neural-progress-fill" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Minimal Empty Canvas (zero suggestion cards in Local Offline Mode) -->
     <section id="empty-hero" class="empty-hero">
-      <div class="hero-emblem-wrap">
-        <img src="/icon-512.png" alt="Dev AI Elephant" class="hero-emblem" />
-      </div>
-      <h1 class="hero-hello">Hello</h1>
-      <p class="hero-sub">What are we building today?</p>
-      <div class="starter-grid">
-        <button class="starter-chip surface-25d" data-domain="GENERAL" data-prompt="Build a crisp, realistic hourly schedule for a focused 8-hour workday with deep-work blocks and breaks.">Plan my day</button>
-        <button class="starter-chip surface-25d" data-domain="GENERAL" data-prompt="Explain common async memory leaks in modern web & mobile apps and show the exact safe pattern.">Debug async code</button>
-        <button class="starter-chip surface-25d" data-domain="LOGIC_REASONING" data-prompt="Prove ∀x (S(b,x) ↔ ¬S(x,x)) is unsatisfiable in first-order logic.">Logic proof</button>
-        <button class="starter-chip surface-25d" data-domain="QUANTUM_COMPUTING" data-prompt="Derive the 3-qubit GHZ state (|000⟩+|111⟩)/√2 from |000⟩ with exact gates and Qiskit code.">3-qubit GHZ state</button>
-      </div>
+      <img src="/icon-512.png" alt="Dev AI" class="hero-emblem" />
+      <h1 id="hero-title" class="hero-hello">Hello</h1>
+      <p id="hero-subtitle" class="hero-sub">Ask anything — fast chat or tool-verified deep reasoning.</p>
     </section>
 
     <section id="messages-feed" class="messages-feed hidden" aria-live="polite"></section>
 
     <footer class="composer-wrap">
-      <div id="composer" class="composer surface-25d">
-        <textarea id="prompt-input" class="prompt-input" rows="1" placeholder="Ask Dev AI anything…" aria-label="Prompt input"></textarea>
+      <div id="composer" class="composer">
+        <div id="image-preview-bar" class="image-preview-bar hidden">
+          <img id="image-preview-thumb" class="image-preview-thumb" alt="Attached image preview" />
+          <span id="image-preview-name" class="image-preview-name"></span>
+          <button id="image-preview-remove" class="icon-btn-sm" type="button" aria-label="Remove attachment">&times;</button>
+        </div>
+        <textarea id="prompt-input" class="prompt-input" rows="1" placeholder="Ask anything" aria-label="Ask anything"></textarea>
         <div class="composer-bar">
           <div class="composer-pills">
-            <button id="pill-deep-think" class="toggle-pill" type="button">Deep Think</button>
-            <button id="pill-web" class="toggle-pill" type="button">Web</button>
-            <select id="domain-select" class="domain-select" aria-label="Reasoning mode">
-              <option value="GENERAL">Standard</option>
-              <option value="LOGIC_REASONING">Logic</option>
-              <option value="QUANTUM_COMPUTING">Quantum</option>
+            <button id="tone-toggle-btn" class="tone-pill casual" type="button" title="Switch Casual vs Hyper-Focus mode">Casual</button>
+            <select id="domain-select" class="domain-select" aria-label="Domain persona">
+              <option value="GENERAL">General</option>
+              <option value="QUANTUM">Quantum</option>
+              <option value="MATH">Math / QALR</option>
+              <option value="CRYPTO">Crypto</option>
             </select>
+            <select id="depth-select" class="domain-select" aria-label="Reasoning depth">
+              <option value="LOW" selected>Auto / Low</option>
+              <option value="MEDIUM">Med</option>
+              <option value="HIGH">High</option>
+              <option value="XHIGH">XHigh</option>
+            </select>
+            <button id="pill-web" class="toggle-pill" type="button" title="Web Search grounding (off by default)">Search</button>
           </div>
           <div class="composer-actions">
-            <button id="mic-btn" class="icon-btn" type="button" aria-label="Voice dictation" title="Speak prompt">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            <button id="attach-img-btn" class="icon-btn" type="button" aria-label="Attach image" title="Attach image (<= 4 MB)">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             </button>
-            <button id="send-btn" class="send-btn" type="button" aria-label="Send prompt" disabled>
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            <input id="image-file-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+            <button id="mic-btn" class="icon-btn" type="button" aria-label="Voice dictation" title="Speak prompt">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <button id="send-btn" class="send-btn online" type="button" aria-label="Send prompt" disabled>
+              <svg id="send-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              <svg id="stop-icon" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
             </button>
           </div>
         </div>
       </div>
+      <div class="footer-credit">Dev AI — created by Mahaddev</div>
     </footer>
   </main>
 
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <div id="install-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
-    <div class="modal-card surface-25d">
-      <h2 id="install-modal-title">Install Dev AI</h2>
-      <p id="install-modal-text">Install Dev AI directly to your home screen for free — no app store or login needed.</p>
-      <div class="modal-actions">
-        <button id="install-modal-close" class="install-pill surface-25d">Got it</button>
+  <!-- Customizable Individual Session Export Modal Dialog -->
+  <div id="export-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-card export-modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="export-modal-title">Export Chat Session</h2>
+          <p id="export-modal-subtitle" class="modal-sub">Customize formatting and preview before saving.</p>
+        </div>
+        <button id="export-modal-close" class="icon-btn" type="button" aria-label="Close export dialog">&times;</button>
+      </div>
+
+      <div class="export-section-label">Format</div>
+      <div id="export-format-group" class="format-seg-group" role="radiogroup" aria-label="Export format">
+        <button class="format-seg active" type="button" data-format="md">Markdown (.md)</button>
+        <button class="format-seg" type="button" data-format="json">JSON (.json)</button>
+        <button class="format-seg" type="button" data-format="txt">Plain Text (.txt)</button>
+      </div>
+
+      <div class="export-section-label">Include Options</div>
+      <div class="export-toggles">
+        <label class="toggle-row">
+          <span>Metadata header (title, date, model)</span>
+          <input id="exp-opt-meta" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Message timestamps</span>
+          <input id="exp-opt-timestamps" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Verified computation summaries &amp; sources</span>
+          <input id="exp-opt-artifacts" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Reasoning traces</span>
+          <input id="exp-opt-trace" type="checkbox" />
+        </label>
+      </div>
+
+      <div class="export-preview-head">
+        <span class="export-section-label">Live Preview</span>
+        <span id="export-meta-badge" class="export-meta-badge mono-num"></span>
+      </div>
+      <pre id="export-preview" class="export-preview"></pre>
+
+      <div class="modal-actions export-actions">
+        <button id="export-copy-btn" class="secondary-pill" type="button">Copy</button>
+        <button id="export-download-btn" class="install-pill" type="button">Download File</button>
       </div>
     </div>
   </div>
 
+  <div id="install-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div class="modal-card">
+      <h2 id="install-modal-title">Install Dev AI</h2>
+      <p id="install-modal-text">Install Dev AI directly to your home screen for free — no app store or login needed.</p>
+      <div class="modal-actions">
+        <button id="install-modal-close" class="install-pill" type="button">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/offlineEngine.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

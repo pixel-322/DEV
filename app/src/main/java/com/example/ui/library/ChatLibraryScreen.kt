@@ -64,6 +64,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import com.example.R
 import com.example.data.local.ChatExportFormat
 import com.example.data.local.ChatExportPayload
@@ -71,6 +74,7 @@ import com.example.data.local.ChatSearchResult
 import com.example.data.local.ChatSearchScope
 import com.example.data.local.ChatSessionSummary
 import com.example.data.local.HydrogenThinkingDepth
+import com.example.ui.chat.ChatExportModalDialog
 import com.example.ui.theme.LocalDevThemeExtras
 import com.example.ui.theme.Surface25D
 import com.example.viewmodel.ChatViewModel
@@ -110,6 +114,7 @@ fun ChatLibraryScreen(
     var renamingSession by remember { mutableStateOf<ChatSessionSummary?>(null) }
     var renameText by remember { mutableStateOf("") }
     var showExportAllMenu by remember { mutableStateOf(false) }
+    var exportModalSessionId by remember { mutableStateOf<Long?>(null) }
     var pendingExport by remember { mutableStateOf<ChatExportPayload?>(null) }
 
     val saveMarkdownLauncher = rememberLauncherForActivityResult(
@@ -150,6 +155,25 @@ fun ChatLibraryScreen(
         }
     }
 
+    val savePlainTextLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ChatExportFormat.PLAIN_TEXT.mimeType)
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            coroutineScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.content.toByteArray(Charsets.UTF_8))
+                        } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Exported ${payload.fileName}" else "Export failed")
+            }
+        }
+    }
+
     fun launchSave(payload: ChatExportPayload?, format: ChatExportFormat) {
         if (payload == null) {
             onShowMessage("No chat history to export")
@@ -159,6 +183,7 @@ fun ChatLibraryScreen(
         when (format) {
             ChatExportFormat.MARKDOWN -> saveMarkdownLauncher.launch(payload.fileName)
             ChatExportFormat.JSON -> saveJsonLauncher.launch(payload.fileName)
+            ChatExportFormat.PLAIN_TEXT -> savePlainTextLauncher.launch(payload.fileName)
         }
     }
 
@@ -532,19 +557,7 @@ fun ChatLibraryScreen(
                             keywords = keywords,
                             isActive = result.summary.id == activeSessionId,
                             onClick = { onOpenSearchResult(result) },
-                            onExport = { format ->
-                                coroutineScope.launch {
-                                    launchSave(chatViewModel.buildSessionExport(result.summary.id, format), format)
-                                }
-                            },
-                            onShare = {
-                                coroutineScope.launch {
-                                    sharePayload(
-                                        chatViewModel.buildSessionExport(result.summary.id, ChatExportFormat.MARKDOWN),
-                                        result.summary.title.ifBlank { "Dev AI Chat" }
-                                    )
-                                }
-                            },
+                            onOpenExportModal = { exportModalSessionId = result.summary.id },
                             onRename = {
                                 renamingSession = result.summary
                                 renameText = result.summary.title
@@ -568,19 +581,7 @@ fun ChatLibraryScreen(
                                 keywords = keywords,
                                 isActive = result.summary.id == activeSessionId,
                                 onClick = { onOpenSearchResult(result) },
-                                onExport = { format ->
-                                    coroutineScope.launch {
-                                        launchSave(chatViewModel.buildSessionExport(result.summary.id, format), format)
-                                    }
-                                },
-                                onShare = {
-                                    coroutineScope.launch {
-                                        sharePayload(
-                                            chatViewModel.buildSessionExport(result.summary.id, ChatExportFormat.MARKDOWN),
-                                            result.summary.title.ifBlank { "Dev AI Chat" }
-                                        )
-                                    }
-                                },
+                                onOpenExportModal = { exportModalSessionId = result.summary.id },
                                 onRename = {
                                     renamingSession = result.summary
                                     renameText = result.summary.title
@@ -592,6 +593,28 @@ fun ChatLibraryScreen(
                 }
             }
         }
+    }
+
+    exportModalSessionId?.let { targetId ->
+        ChatExportModalDialog(
+            sessionId = targetId,
+            buildExport = { id, opts -> chatViewModel.buildSessionExport(id, opts) },
+            onCopyPayload = { payload ->
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText(payload.fileName, payload.content))
+                onShowMessage("Copied ${payload.fileName}")
+                exportModalSessionId = null
+            },
+            onSharePayload = { payload ->
+                sharePayload(payload, payload.sessionTitle.ifBlank { "Dev AI Chat" })
+                exportModalSessionId = null
+            },
+            onSavePayload = { payload, format ->
+                exportModalSessionId = null
+                launchSave(payload, format)
+            },
+            onDismiss = { exportModalSessionId = null }
+        )
     }
 
     renamingSession?.let { target ->
@@ -631,14 +654,12 @@ private fun ChatLibraryCard(
     keywords: List<String>,
     isActive: Boolean,
     onClick: () -> Unit,
-    onExport: (ChatExportFormat) -> Unit,
-    onShare: () -> Unit,
+    onOpenExportModal: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     val summary = result.summary
     val extras = LocalDevThemeExtras.current
-    var showExportMenu by remember { mutableStateOf(false) }
     val highlightBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
     val highlightFg = MaterialTheme.colorScheme.onSurface
 
@@ -776,46 +797,18 @@ private fun ChatLibraryCard(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                Box {
-                    IconButton(
-                        onClick = { showExportMenu = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("export_chat_${summary.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = stringResource(R.string.export_chat),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showExportMenu,
-                        onDismissRequest = { showExportMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Save Markdown (.md)") },
-                            onClick = {
-                                showExportMenu = false
-                                onExport(ChatExportFormat.MARKDOWN)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Save JSON (.json)") },
-                            onClick = {
-                                showExportMenu = false
-                                onExport(ChatExportFormat.JSON)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share Text") },
-                            onClick = {
-                                showExportMenu = false
-                                onShare()
-                            }
-                        )
-                    }
+                IconButton(
+                    onClick = onOpenExportModal,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("export_chat_${summary.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = stringResource(R.string.export_chat),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 IconButton(

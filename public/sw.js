@@ -1,8 +1,10 @@
-const CACHE_NAME = 'dev-ai-obsidian-v2';
+const CACHE_NAME = 'dev-ai-obsidian-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
+  '/offlineEngine.js',
+  '/neuralWorker.js',
   '/app.js',
   '/manifest.webmanifest',
   '/icon-192.png',

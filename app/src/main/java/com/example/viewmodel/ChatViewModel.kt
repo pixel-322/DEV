@@ -11,9 +11,11 @@ import com.example.ai.DocumentLoadResult
 import com.example.ai.DocumentLoaderUtil
 import com.example.ai.HydrogenAiService
 import com.example.ai.ImageLoaderUtil
+import com.example.ai.LocalComputeEngine
 import com.example.ai.PreparedDocument
 import com.example.ai.ReasoningDomain
 import com.example.data.cloud.GroundingSourceCodec
+import com.example.data.local.ChatExportOptions
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatSearchResult
 import com.example.data.local.ChatSearchScope
@@ -21,6 +23,7 @@ import com.example.data.local.DevRepository
 import com.example.data.local.HydrogenThinkingDepth
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "ChatViewModel"
 
@@ -230,6 +234,11 @@ class ChatViewModel(
         sessionId: Long,
         format: com.example.data.local.ChatExportFormat
     ): com.example.data.local.ChatExportPayload? = repository.buildSessionExport(sessionId, format)
+
+    suspend fun buildSessionExport(
+        sessionId: Long,
+        options: ChatExportOptions
+    ): com.example.data.local.ChatExportPayload? = repository.buildSessionExport(sessionId, options)
 
     suspend fun buildAllChatsExport(
         format: com.example.data.local.ChatExportFormat
@@ -467,8 +476,64 @@ class ChatViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini chat failed", e)
                 _streamState.value = ChatStreamState.Error(
-                    message = e.localizedMessage ?: "Failed to generate response.",
+                    message = HydrogenAiService.formatUserError(e),
                     retryPrompt = effectivePrompt
+                )
+            }
+        }
+    }
+
+    fun solveOfflineLocally(
+        overridePrompt: String? = null,
+        overrideDomain: ReasoningDomain? = null
+    ) {
+        if (overrideDomain != null) setReasoningDomain(overrideDomain)
+        val effectivePrompt = (overridePrompt ?: _inputText.value).trim()
+        if (effectivePrompt.isBlank()) return
+        if (_streamState.value is ChatStreamState.Loading || _streamState.value is ChatStreamState.Streaming) return
+
+        _inputText.value = ""
+        viewModelScope.launch {
+            _streamState.value = ChatStreamState.Loading
+            try {
+                val depth = _thinkingDepth.value
+                var sessionId = _activeSessionId.value
+                if (sessionId == null) {
+                    sessionId = repository.createSession(
+                        title = effectivePrompt.replace("\n", " ").take(42),
+                        thinkingDepth = depth
+                    )
+                    _activeSessionId.value = sessionId
+                } else if (repository.getMessagesSnapshot(sessionId).isEmpty()) {
+                    repository.renameSession(sessionId, effectivePrompt.replace("\n", " ").take(42))
+                }
+
+                repository.addMessage(
+                    ChatMessageEntity(
+                        sessionId = sessionId,
+                        role = "user",
+                        content = effectivePrompt
+                    )
+                )
+
+                val solved = withContext(Dispatchers.Default) {
+                    LocalComputeEngine.solve(effectivePrompt)
+                }
+
+                repository.addMessage(
+                    ChatMessageEntity(
+                        sessionId = sessionId,
+                        role = "model",
+                        content = solved.markdownResponse,
+                        usedFallbackModel = true
+                    )
+                )
+                _streamState.value = ChatStreamState.Idle
+            } catch (e: Exception) {
+                Log.e(TAG, "Offline compute failed", e)
+                _streamState.value = ChatStreamState.Error(
+                    message = e.localizedMessage ?: "Offline computation failed.",
+                    retryPrompt = null
                 )
             }
         }

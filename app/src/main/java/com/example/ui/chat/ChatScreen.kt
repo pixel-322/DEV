@@ -167,7 +167,7 @@ fun ChatScreen(
 
     val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming
     val isOnline = rememberIsNetworkOnline(context)
-    var showExportMenu by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<ChatExportPayload?>(null) }
 
     BackHandler(enabled = drawerState.isOpen) {
@@ -267,37 +267,41 @@ fun ChatScreen(
         }
     }
 
-    fun exportActiveSession(format: ChatExportFormat) {
-        val sessionId = activeSessionId ?: return
-        scope.launch {
-            val payload = chatViewModel.buildSessionExport(sessionId, format)
-            if (payload == null) {
-                onShowMessage("Nothing to export in this chat yet")
-                return@launch
-            }
-            pendingExport = payload
-            when (format) {
-                ChatExportFormat.MARKDOWN -> saveMarkdownLauncher.launch(payload.fileName)
-                ChatExportFormat.JSON -> saveJsonLauncher.launch(payload.fileName)
+    val savePlainTextLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(ChatExportFormat.PLAIN_TEXT.mimeType)
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.content.toByteArray(Charsets.UTF_8))
+                        } != null
+                    }.getOrDefault(false)
+                }
+                onShowMessage(if (ok) "Exported ${payload.fileName}" else "Export failed")
             }
         }
     }
 
-    fun shareActiveSession() {
-        val sessionId = activeSessionId ?: return
-        scope.launch {
-            val payload = chatViewModel.buildSessionExport(sessionId, ChatExportFormat.MARKDOWN)
-            if (payload == null) {
-                onShowMessage("Nothing to share in this chat yet")
-                return@launch
-            }
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, payload.fileName)
-                putExtra(Intent.EXTRA_TEXT, payload.content)
-            }
-            runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share chat")) }
+    fun launchSavePayload(payload: ChatExportPayload, format: ChatExportFormat) {
+        pendingExport = payload
+        when (format) {
+            ChatExportFormat.MARKDOWN -> saveMarkdownLauncher.launch(payload.fileName)
+            ChatExportFormat.JSON -> saveJsonLauncher.launch(payload.fileName)
+            ChatExportFormat.PLAIN_TEXT -> savePlainTextLauncher.launch(payload.fileName)
         }
+    }
+
+    fun shareExportPayload(payload: ChatExportPayload) {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, payload.fileName)
+            putExtra(Intent.EXTRA_TEXT, payload.content)
+        }
+        runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share chat")) }
     }
 
     LaunchedEffect(messages.size, streamState) {
@@ -423,66 +427,17 @@ fun ChatScreen(
                 Spacer(modifier = Modifier.weight(1f))
 
                 if (activeSessionId != null && messages.isNotEmpty()) {
-                    Box {
-                        IconButton(
-                            onClick = { showExportMenu = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("chat_export_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Download,
-                                contentDescription = stringResource(R.string.export_chat),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showExportMenu,
-                            onDismissRequest = { showExportMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Save Markdown (.md)") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Filled.Download,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                onClick = {
-                                    showExportMenu = false
-                                    exportActiveSession(ChatExportFormat.MARKDOWN)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save JSON (.json)") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Filled.Download,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                onClick = {
-                                    showExportMenu = false
-                                    exportActiveSession(ChatExportFormat.JSON)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Share Text") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Filled.Share,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                onClick = {
-                                    showExportMenu = false
-                                    shareActiveSession()
-                                }
-                            )
-                        }
+                    IconButton(
+                        onClick = { showExportDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("chat_export_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = stringResource(R.string.export_chat),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -539,7 +494,7 @@ fun ChatScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Offline — saved chats & export work locally. Internet needed for Gemini 4.",
+                            text = "Offline — local math, matrix, quantum circuits & exports work without internet.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -552,8 +507,10 @@ fun ChatScreen(
                 ObsidianEmptyHero(
                     onSelectStarter = { starter ->
                         if (!isOnline) {
-                            chatViewModel.onInputChanged(starter.prompt)
-                            onShowMessage("Offline: draft saved. Reconnect to send with Gemini 4 Hydrogen.")
+                            chatViewModel.solveOfflineLocally(
+                                overridePrompt = starter.prompt,
+                                overrideDomain = starter.domain
+                            )
                         } else {
                             chatViewModel.sendMessage(
                                 overridePrompt = starter.prompt,
@@ -642,7 +599,7 @@ fun ChatScreen(
                 isBusy = isBusy,
                 onSend = {
                     if (!isOnline) {
-                        onShowMessage("Offline: Gemini 4 Hydrogen needs internet. Your draft is saved.")
+                        chatViewModel.solveOfflineLocally()
                     } else {
                         chatViewModel.sendMessage()
                     }
@@ -650,6 +607,27 @@ fun ChatScreen(
                 onStop = chatViewModel::stopGeneration
             )
         }
+    }
+
+    val currentExportSessionId = activeSessionId
+    if (showExportDialog && currentExportSessionId != null) {
+        ChatExportModalDialog(
+            sessionId = currentExportSessionId,
+            buildExport = { id, opts -> chatViewModel.buildSessionExport(id, opts) },
+            onCopyPayload = { payload ->
+                onCopyText(payload.content)
+                showExportDialog = false
+            },
+            onSharePayload = { payload ->
+                shareExportPayload(payload)
+                showExportDialog = false
+            },
+            onSavePayload = { payload, format ->
+                showExportDialog = false
+                launchSavePayload(payload, format)
+            },
+            onDismiss = { showExportDialog = false }
+        )
     }
 }
 
