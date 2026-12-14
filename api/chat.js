@@ -25,14 +25,12 @@ function sanitizeHistory(rawHistory) {
 }
 
 async function callGemini({ apiKey, model, contents, systemText, deepThink, webSearch }) {
-  const isVertexExpress = apiKey.startsWith('AQ.');
-  const endpoint = isVertexExpress
-    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const isLiteModel = model.includes('flash-lite');
   const thinkingLevel = isLiteModel ? 'MINIMAL' : deepThink ? 'HIGH' : 'LOW';
   const payload = {
+    system_instruction: { parts: [{ text: systemText }] },
     contents,
     generationConfig: {
       temperature: deepThink ? 0.35 : 0.65,
@@ -40,16 +38,8 @@ async function callGemini({ apiKey, model, contents, systemText, deepThink, webS
       thinkingConfig: { thinkingLevel }
     }
   };
-  if (isVertexExpress) {
-    payload.systemInstruction = { parts: [{ text: systemText }] };
-    if (webSearch) {
-      payload.tools = [{ googleSearch: {} }];
-    }
-  } else {
-    payload.system_instruction = { parts: [{ text: systemText }] };
-    if (webSearch) {
-      payload.tools = [{ google_search: {} }];
-    }
+  if (webSearch) {
+    payload.tools = [{ google_search: {} }];
   }
 
   const response = await fetch(endpoint, {
@@ -183,6 +173,7 @@ module.exports = async function handler(req, res) {
     const status = primaryErr && primaryErr.status;
     const msgLower = ((primaryErr && primaryErr.message) || '').toLowerCase();
     const shouldFallback =
+      status === 400 ||
       status === 404 ||
       status === 429 ||
       status === 503 ||
