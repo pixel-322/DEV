@@ -18,8 +18,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +44,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
@@ -56,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -69,13 +69,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,6 +88,7 @@ import com.example.data.local.ChatExportFormat
 import com.example.data.local.ChatExportPayload
 import com.example.data.local.HydrogenThinkingDepth
 import com.example.ui.DevDestination
+import com.example.ui.components.DevBrandEmblem
 import com.example.ui.theme.LocalDevThemeExtras
 import com.example.ui.theme.Surface25D
 import com.example.viewmodel.ChatStreamState
@@ -442,6 +440,19 @@ fun ChatScreen(
                 }
 
                 IconButton(
+                    onClick = { onNavigateDestination(DevDestination.THEMES) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("header_theme_studio_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Palette,
+                        contentDescription = stringResource(R.string.nav_themes),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                IconButton(
                     onClick = { chatViewModel.startNewSession() },
                     modifier = Modifier
                         .size(48.dp)
@@ -460,14 +471,10 @@ fun ChatScreen(
                         .size(48.dp)
                         .testTag("header_settings_button")
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                        contentDescription = stringResource(R.string.nav_settings),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, extras.borderHairline, RoundedCornerShape(8.dp))
+                    DevBrandEmblem(
+                        size = 30.dp,
+                        cornerRadius = 8.dp,
+                        contentDescription = stringResource(R.string.nav_settings)
                     )
                 }
             }
@@ -702,20 +709,13 @@ private fun ObsidianEmptyHero(
                     }
                 }
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                contentDescription = "Dev AI",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(72.dp)
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = RoundedCornerShape(18.dp),
-                        spotColor = primary.copy(alpha = 0.45f),
-                        ambientColor = Color.Black
-                    )
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, extras.borderHairline.copy(alpha = 0.9f), RoundedCornerShape(18.dp))
+            DevBrandEmblem(
+                size = 72.dp,
+                cornerRadius = 18.dp,
+                shadowElevation = 14.dp,
+                borderColor = extras.borderHairline.copy(alpha = 0.9f),
+                spotColor = primary.copy(alpha = 0.45f),
+                contentDescription = "Dev AI"
             )
         }
         Spacer(modifier = Modifier.height(14.dp))
@@ -747,6 +747,7 @@ private fun ObsidianEmptyHero(
                     shadowElevation = 6.dp,
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .height(40.dp)
                         .testTag("starter_chip_$idx")
                 ) {

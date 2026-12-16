@@ -19,7 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,12 +27,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,17 +49,46 @@ fun StitchCanvasPreview(
     selectedChip: String?,
     onSelectChip: (String?) -> Unit,
     onPrimaryCtaClicked: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    syncLiveTheme: Boolean = false
 ) {
     val extras = LocalDevThemeExtras.current
-    val accent = parseHexColor(blueprint.entity.accentHex, MaterialTheme.colorScheme.primary)
-    val canvasSurface = parseHexColor(blueprint.entity.surfaceHex, Color(0xFF0F141D))
-    val canvasBg = Color(
-        red = (canvasSurface.red * 0.65f).coerceIn(0f, 1f),
-        green = (canvasSurface.green * 0.65f).coerceIn(0f, 1f),
-        blue = (canvasSurface.blue * 0.65f).coerceIn(0f, 1f),
-        alpha = 1f
-    )
+    val accent = if (syncLiveTheme) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        parseHexColor(blueprint.entity.accentHex, MaterialTheme.colorScheme.primary)
+    }
+    val secondaryAccent = if (syncLiveTheme) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        accent
+    }
+    val tertiaryAccent = if (syncLiveTheme) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        accent
+    }
+    val canvasSurface = if (syncLiveTheme) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        parseHexColor(blueprint.entity.surfaceHex, Color(0xFF0F141D))
+    }
+    val canvasBg = if (syncLiveTheme) {
+        MaterialTheme.colorScheme.background
+    } else {
+        Color(
+            red = (canvasSurface.red * 0.65f).coerceIn(0f, 1f),
+            green = (canvasSurface.green * 0.65f).coerceIn(0f, 1f),
+            blue = (canvasSurface.blue * 0.65f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+
+    val onAccent = if (accent.luminance() > 0.45f) Color(0xFF09090B) else Color(0xFFFAFAFA)
+    val isLightCanvas = canvasSurface.luminance() > 0.52f
+    val canvasForeground = if (syncLiveTheme) MaterialTheme.colorScheme.onSurface else if (isLightCanvas) Color(0xFF0F172A) else Color.White
+    val canvasMuted = if (syncLiveTheme) MaterialTheme.colorScheme.onSurfaceVariant else if (isLightCanvas) Color(0xFF475569) else Color(0xFF94A3B8)
+    val cardHairline = if (isLightCanvas) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.1f)
 
     val filteredCards = if (selectedChip.isNullOrBlank()) {
         blueprint.cards
@@ -84,14 +115,14 @@ fun StitchCanvasPreview(
                 Text(
                     text = "9:41",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFE2E8F0)
+                    color = canvasForeground
                 )
                 Box(
                     modifier = Modifier
                         .width(64.dp)
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF020617))
+                        .background(if (isLightCanvas) Color(0xFF1E293B) else Color(0xFF020617))
                 )
                 Text(
                     text = "STITCH",
@@ -128,13 +159,13 @@ fun StitchCanvasPreview(
                     Text(
                         text = blueprint.entity.heroTitle,
                         style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White
+                        color = canvasForeground
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = blueprint.entity.heroSubtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFCBD5E1)
+                        color = canvasMuted
                     )
                 }
             }
@@ -150,14 +181,14 @@ fun StitchCanvasPreview(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = canvasSurface,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                            border = BorderStroke(1.dp, cardHairline),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
                                     text = metric.label,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF94A3B8),
+                                    color = canvasMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -166,7 +197,7 @@ fun StitchCanvasPreview(
                                     text = metric.value,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = canvasForeground,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -174,7 +205,7 @@ fun StitchCanvasPreview(
                                     Text(
                                         text = metric.delta,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = accent,
+                                        color = tertiaryAccent,
                                         maxLines = 1
                                     )
                                 }
@@ -200,14 +231,16 @@ fun StitchCanvasPreview(
                             color = if (isSelected) accent else canvasSurface,
                             border = BorderStroke(
                                 1.dp,
-                                if (isSelected) accent else Color.White.copy(alpha = 0.14f)
+                                if (isSelected) accent else cardHairline
                             ),
-                            modifier = Modifier.clickable { onSelectChip(chip) }
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { onSelectChip(chip) }
                         ) {
                             Text(
                                 text = chip,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) Color(0xFF04131A) else Color(0xFFE2E8F0),
+                                color = if (isSelected) onAccent else canvasForeground,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
@@ -223,7 +256,7 @@ fun StitchCanvasPreview(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = canvasSurface,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                            border = BorderStroke(1.dp, cardHairline),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -249,14 +282,14 @@ fun StitchCanvasPreview(
                                     Text(
                                         text = card.title,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = Color.White,
+                                        color = canvasForeground,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = card.subtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF94A3B8),
+                                        color = canvasMuted,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -265,12 +298,12 @@ fun StitchCanvasPreview(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = accent.copy(alpha = 0.16f)
+                                        color = secondaryAccent.copy(alpha = 0.16f)
                                     ) {
                                         Text(
                                             text = card.badge,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = accent,
+                                            color = secondaryAccent,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -289,7 +322,7 @@ fun StitchCanvasPreview(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accent,
-                    contentColor = Color(0xFF04131A)
+                    contentColor = onAccent
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -301,7 +334,7 @@ fun StitchCanvasPreview(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
-                    imageVector = Icons.Filled.ArrowForward,
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -309,7 +342,11 @@ fun StitchCanvasPreview(
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Theme Sync: ${extras.spec.name} • Accent ${blueprint.entity.accentHex}",
+                text = if (syncLiveTheme) {
+                    "Live Studio: ${extras.spec.name} • ${extras.activeTokens.primaryHex}"
+                } else {
+                    "Theme Sync: ${extras.spec.name} • Accent ${blueprint.entity.accentHex}"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF64748B),
                 modifier = Modifier.align(Alignment.CenterHorizontally)

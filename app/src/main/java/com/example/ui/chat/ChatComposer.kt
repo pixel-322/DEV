@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,7 +158,7 @@ internal fun ObsidianPromptComposer(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = onClearAttachment, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onClearAttachment, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Remove image",
@@ -205,7 +206,7 @@ internal fun ObsidianPromptComposer(
                         IconButton(
                             onClick = onClearDocument,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .testTag("clear_document_button")
                         ) {
                             Icon(
@@ -258,7 +259,7 @@ internal fun ObsidianPromptComposer(
                         onClick = { showAttachMenu = true },
                         enabled = !isBusy,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("attach_menu_button")
                     ) {
                         Icon(
@@ -337,6 +338,7 @@ internal fun ObsidianPromptComposer(
                                 else extras.borderHairline.copy(alpha = 0.7f)
                             ),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .height(34.dp)
                                 .testTag("reasoning_domain_button")
                         ) {
@@ -399,6 +401,7 @@ internal fun ObsidianPromptComposer(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(44.dp)
                             .testTag("stop_generation_button")
                     ) {
@@ -419,6 +422,7 @@ internal fun ObsidianPromptComposer(
                         color = if (canSend) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(44.dp)
                             .testTag("send_message_button")
                     ) {
@@ -457,6 +461,7 @@ private fun ComposerTogglePill(
             else extras.borderHairline.copy(alpha = 0.7f)
         ),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .height(34.dp)
             .testTag(testTag)
     ) {

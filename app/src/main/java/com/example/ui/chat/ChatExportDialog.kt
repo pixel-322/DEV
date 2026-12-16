@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -144,6 +145,7 @@ fun ChatExportModalDialog(
                             ),
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .height(42.dp)
                                 .testTag("export_format_${fmt.extension}")
                         ) {
@@ -365,7 +367,7 @@ private fun ExportOptionToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp),
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {

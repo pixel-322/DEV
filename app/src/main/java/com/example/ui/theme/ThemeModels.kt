@@ -147,6 +147,60 @@ object SurfaceTonePresets {
     )
 }
 
+enum class StitchAccentChannel(val label: String) {
+    OBSIDIAN("Obsidian"),
+    CRIMSON("Crimson"),
+    ELECTRIC_BLUE("Electric Blue")
+}
+
+data class StitchAccentPreset(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val obsidianBgHex: String,
+    val primaryHex: String,
+    val secondaryHex: String,
+    val accentHex: String
+)
+
+object StitchAccentPresets {
+    val OBSIDIAN = StitchAccentPreset(
+        id = "stitch_obsidian",
+        label = "Obsidian",
+        subtitle = "Deep obsidian & titanium",
+        obsidianBgHex = "#0B0D12",
+        primaryHex = "#D2DCF0",
+        secondaryHex = "#FF2E54",
+        accentHex = "#2979FF"
+    )
+
+    val CRIMSON = StitchAccentPreset(
+        id = "stitch_crimson",
+        label = "Crimson",
+        subtitle = "Obsidian & crimson pulse",
+        obsidianBgHex = "#0D090C",
+        primaryHex = "#FF2E54",
+        secondaryHex = "#FB7185",
+        accentHex = "#2979FF"
+    )
+
+    val ELECTRIC_BLUE = StitchAccentPreset(
+        id = "stitch_electric_blue",
+        label = "Electric Blue",
+        subtitle = "Obsidian & cobalt volt",
+        obsidianBgHex = "#080B12",
+        primaryHex = "#2979FF",
+        secondaryHex = "#FF2E54",
+        accentHex = "#00C8FF"
+    )
+
+    val SIGNATURE_TRIO = listOf(OBSIDIAN, CRIMSON, ELECTRIC_BLUE)
+
+    val OBSIDIAN_SWATCHES = listOf("#050608", "#0B0D12", "#11141B", "#181C25", "#202530")
+    val CRIMSON_SWATCHES = listOf("#FF2E54", "#E11D48", "#DC2626", "#F43F5E", "#FB7185")
+    val ELECTRIC_BLUE_SWATCHES = listOf("#2979FF", "#3B82F6", "#00B0FF", "#2563EB", "#60A5FA")
+}
+
 data class HslColor(val hue: Float, val saturation: Float, val lightness: Float)
 
 fun hexToHsl(hex: String): HslColor {

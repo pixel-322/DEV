@@ -65,10 +65,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,6 +75,7 @@ import com.example.R
 import com.example.ui.auth.GoogleSignInHelper
 import com.example.ui.auth.GoogleSignInResult
 import com.example.ui.chat.ChatScreen
+import com.example.ui.components.DevBrandEmblem
 import com.example.ui.library.ChatLibraryScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.stitch.StitchStudioScreen
@@ -175,14 +174,10 @@ fun DevAppRoot(
                                 onClick = { showAboutFounderDialog = true },
                                 modifier = Modifier.padding(top = 8.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                                    contentDescription = "About Dev AI",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .border(1.dp, extras.borderHairline, RoundedCornerShape(9.dp))
+                                DevBrandEmblem(
+                                    size = 34.dp,
+                                    cornerRadius = 9.dp,
+                                    contentDescription = "About Dev AI"
                                 )
                             }
                         },
@@ -278,11 +273,13 @@ fun DevAppRoot(
                                     }
                                     StitchStudioScreen(
                                         stitchViewModel = stitchViewModel,
+                                        themeViewModel = themeViewModel,
                                         activeTheme = activeTheme,
                                         onApplyBlueprintPalette = { title, accentHex, surfaceHex ->
                                             themeViewModel.applyAccentFromStitchBlueprint(title, accentHex, surfaceHex)
                                             showMessage("Applied $title palette")
                                         },
+                                        onOpenFullThemeStudio = { currentDestination = DevDestination.THEMES },
                                         onCopyText = copyToClipboard,
                                         onShowMessage = showMessage,
                                         modifier = Modifier.weight(1f)
@@ -335,14 +332,10 @@ fun DevAppRoot(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                        contentDescription = "Dev AI",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, extras.borderHairline, RoundedCornerShape(10.dp))
+                    DevBrandEmblem(
+                        size = 40.dp,
+                        cornerRadius = 10.dp,
+                        contentDescription = "Dev AI"
                     )
                     Column {
                         Text("Dev AI", style = MaterialTheme.typography.titleLarge)

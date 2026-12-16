@@ -30,14 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.components.DevBrandEmblem
 import com.example.ui.theme.LocalDevThemeExtras
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -88,14 +87,12 @@ fun AppStartupScreen(
                 .scale(entryScale.value)
                 .padding(horizontal = 32.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                contentDescription = stringResource(R.string.app_name),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .border(1.dp, extras.borderHairline, RoundedCornerShape(22.dp))
+            DevBrandEmblem(
+                size = 88.dp,
+                cornerRadius = 22.dp,
+                shadowElevation = 12.dp,
+                borderColor = extras.borderHairline,
+                contentDescription = stringResource(R.string.app_name)
             )
 
             Spacer(modifier = Modifier.height(20.dp))

@@ -199,28 +199,31 @@ class CloudSyncRepository(context: Context) {
         attachmentMimeType: String?,
         groundingSourcesJson: String?,
         usedFallbackModel: Boolean,
-        updatedMessageCount: Int
+        updatedMessageCount: Int,
+        updateParentChat: Boolean = true
     ): Result<Unit> {
         val uid = currentUid() ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid/chats/$chatId/messages/$messageId"
         return try {
             val safeContent = content.trim().ifBlank { "(attachment)" }.take(60_000)
-            val data = mapOf<String, Any?>(
-                "role" to role,
-                "content" to safeContent,
-                "attachmentName" to attachmentName?.take(255)?.ifBlank { null },
-                "attachmentMimeType" to attachmentMimeType?.take(128)?.ifBlank { null },
-                "groundingSourcesJson" to groundingSourcesJson?.take(16_000)?.ifBlank { null },
-                "usedFallbackModel" to usedFallbackModel,
-                "createdAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
+            val data = buildMap<String, Any> {
+                put("role", role)
+                put("content", safeContent)
+                attachmentName?.take(255)?.ifBlank { null }?.let { put("attachmentName", it) }
+                attachmentMimeType?.take(128)?.ifBlank { null }?.let { put("attachmentMimeType", it) }
+                groundingSourcesJson?.take(16_000)?.ifBlank { null }?.let { put("groundingSourcesJson", it) }
+                put("usedFallbackModel", usedFallbackModel)
+                put("createdAt", FieldValue.serverTimestamp())
+            }
 
             messagesCol(uid, chatId).document(messageId).set(data).await()
-            updateCloudChat(
-                chatId = chatId,
-                messageCount = updatedMessageCount,
-                lastMessagePreview = safeContent.replace(Regex("\\s+"), " ").take(280)
-            )
+            if (updateParentChat) {
+                updateCloudChat(
+                    chatId = chatId,
+                    messageCount = updatedMessageCount,
+                    lastMessagePreview = safeContent.replace(Regex("\\s+"), " ").take(280)
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -235,10 +238,16 @@ class CloudSyncRepository(context: Context) {
         val path = "users/$uid/chats/$chatId"
         return try {
             val msgs = messagesCol(uid, chatId).get().await()
-            val batch = firestore.batch()
-            msgs.documents.forEach { batch.delete(it.reference) }
-            batch.delete(chatsCol(uid).document(chatId))
-            batch.commit().await()
+            val refs = msgs.documents.map { it.reference }
+            val chunks = if (refs.isEmpty()) listOf(emptyList()) else refs.chunked(450)
+            chunks.forEachIndexed { idx, chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { batch.delete(it) }
+                if (idx == chunks.lastIndex) {
+                    batch.delete(chatsCol(uid).document(chatId))
+                }
+                batch.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

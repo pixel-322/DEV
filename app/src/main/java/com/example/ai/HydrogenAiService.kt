@@ -31,7 +31,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "HydrogenAiService"
@@ -158,7 +160,7 @@ class HydrogenAiService {
     private fun semanticSearchConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = semanticSearchSchema
-        maxOutputTokens = 2048
+        maxOutputTokens = 4096
         thinkingConfig = thinkingConfig { thinkingLevel = level }
     }
 
@@ -286,8 +288,33 @@ class HydrogenAiService {
         Firebase.ai.generativeModel(FALLBACK_MODEL, generationConfig = stitchScreenConfig(ThinkingLevel.MINIMAL))
     }
 
+    private class EmptyOrMalformedAiResponseException(message: String, cause: Throwable? = null) :
+        IllegalStateException(message, cause)
+
+    private fun parseJsonObjectSafe(rawText: String, contextLabel: String): JSONObject {
+        val cleaned = rawText
+            .trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        if (cleaned.isBlank()) {
+            throw EmptyOrMalformedAiResponseException("$contextLabel returned an empty response.")
+        }
+        return try {
+            JSONObject(cleaned)
+        } catch (e: JSONException) {
+            throw EmptyOrMalformedAiResponseException(
+                "$contextLabel returned an incomplete structured response. Please try again.",
+                e
+            )
+        }
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is RequestTimeoutException || e is QuotaExceededException || e is EmptyOrMalformedAiResponseException) {
+            return true
+        }
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
             if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) return false
@@ -433,6 +460,10 @@ class HydrogenAiService {
                     }
                 }
             }
+            val finalText = buffer.toString()
+            if (finalText.isBlank()) {
+                throw EmptyOrMalformedAiResponseException("${modelEngine.label} returned an empty response.")
+            }
             val displayLabel = when {
                 fastLane && !isFallback -> "Gemini 3.5 Flash Lite"
                 fastLane && isFallback -> modelEngine.label
@@ -440,7 +471,7 @@ class HydrogenAiService {
                 else -> modelEngine.label
             }
             StreamChatResult(
-                text = buffer.toString(),
+                text = finalText,
                 usedFallbackModel = !fastLane && isFallback,
                 modelDisplayLabel = displayLabel,
                 groundingSources = sourcesByUrl.values.toList()
@@ -453,11 +484,16 @@ class HydrogenAiService {
             val raw = error.message.orEmpty()
             val lower = raw.lowercase()
             return when {
+                "app check" in lower || "attestation" in lower || "403" in lower || "permission_denied" in lower ->
+                    "App verification with Firebase failed. Restart the app or check your App Check debug token."
                 error is QuotaExceededException || "429" in lower || "resource_exhausted" in lower || "quota" in lower || "rate limit" in lower ->
                     "Online Gemini is temporarily rate-limited. Wait a few seconds and retry, or disable Web Search."
                 error is RequestTimeoutException || "timeout" in lower || "deadline" in lower ->
                     "The response timed out. Try again or switch to a shorter reasoning depth."
-                "network" in lower || "unable to resolve host" in lower || "offline" in lower ->
+                "safety" in lower || "blocked" in lower || "finish_reason" in lower ->
+                    "The request was blocked by model safety filters. Try rephrasing your prompt."
+                error is IOException || "network" in lower || "unable to resolve host" in lower ||
+                    "failed to connect" in lower || "offline" in lower || "unknownhost" in lower ->
                     "No internet connection detected. Check your network or use local math & quantum tools."
                 else ->
                     raw.replace(Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL), "").trim()
@@ -493,7 +529,8 @@ class HydrogenAiService {
             }
             val raw = buffer.toString()
             if (raw.isBlank()) return@runWithFallback emptyList()
-            val arr = JSONObject(raw).optJSONArray("matches") ?: return@runWithFallback emptyList()
+            val arr = parseJsonObjectSafe(raw, "Semantic search").optJSONArray("matches")
+                ?: return@runWithFallback emptyList()
             val validIds = sessionDigests.map { it.first }.toHashSet()
             buildList {
                 for (i in 0 until arr.length()) {
@@ -525,9 +562,7 @@ class HydrogenAiService {
         return runWithFallback(primary = primaryThemeModel, fallback = fallbackThemeModel) { model, isFallback ->
             val buffer = StringBuilder()
             model.generateContentStream(fullPrompt).collect { buffer.append(it.text.orEmpty()) }
-            val rawJson = buffer.toString()
-            if (rawJson.isBlank()) throw IllegalStateException("Gemini returned empty theme JSON.")
-            val json = JSONObject(rawJson)
+            val json = parseJsonObjectSafe(buffer.toString(), "Stitch theme generator")
             val baseDark = BuiltInThemes.OBSIDIAN_MONO.dark
             val baseLight = BuiltInThemes.OBSIDIAN_MONO.light
 
@@ -587,9 +622,7 @@ class HydrogenAiService {
         return runWithFallback(primary = primaryStitchModel, fallback = fallbackStitchModel) { model, isFallback ->
             val buffer = StringBuilder()
             model.generateContentStream(fullPrompt).collect { buffer.append(it.text.orEmpty()) }
-            val rawJson = buffer.toString()
-            if (rawJson.isBlank()) throw IllegalStateException("Gemini returned empty Stitch blueprint JSON.")
-            val json = JSONObject(rawJson)
+            val json = parseJsonObjectSafe(buffer.toString(), "Stitch Studio")
             val entity = StitchBlueprintEntity(
                 title = json.optString("title", "Stitch Screen").ifBlank { "Stitch Screen" },
                 prompt = prompt,

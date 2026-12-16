@@ -12,6 +12,7 @@ import com.example.ui.theme.BuiltInThemes
 import com.example.ui.theme.ChatBubbleStyle
 import com.example.ui.theme.DevThemeSpec
 import com.example.ui.theme.LiveColorRole
+import com.example.ui.theme.StitchAccentPreset
 import com.example.ui.theme.SurfaceTonePreset
 import com.example.ui.theme.ThemeCornerStyle
 import com.example.ui.theme.ThemeFontPreset
@@ -163,6 +164,48 @@ class ThemeViewModel(
         }
     }
 
+    fun applyLiveObsidianBase(baseHex: String, isDark: Boolean) {
+        val norm = normalizeHex(baseHex, if (isDark) "#0B0D12" else "#F4F6FA")
+        editLiveDraft { spec ->
+            val currentTokens = if (isDark) spec.dark else spec.light
+            val adjusted = deriveSurfaceLadder(norm, isDark, _surfaceContrast.value)(currentTokens)
+            if (isDark) spec.copy(dark = adjusted) else spec.copy(light = adjusted)
+        }
+    }
+
+    fun applyLiveStitchAccentPreset(preset: StitchAccentPreset, isDark: Boolean) {
+        val normPrimary = normalizeHex(preset.primaryHex, "#2979FF")
+        val normSecondary = normalizeHex(preset.secondaryHex, "#FF2E54")
+        val normAccent = normalizeHex(preset.accentHex, "#00C8FF")
+        editLiveDraft { spec ->
+            val targetTokens = if (isDark) spec.dark else spec.light
+            val withSurfaces = if (isDark) {
+                deriveSurfaceLadder(preset.obsidianBgHex, true, _surfaceContrast.value)(targetTokens)
+            } else {
+                targetTokens
+            }
+            val updated = withSurfaces.copy(
+                primaryHex = normPrimary,
+                onPrimaryHex = autoContrastOnHex(normPrimary),
+                secondaryHex = normSecondary,
+                accentHex = normAccent
+            )
+            if (isDark) {
+                spec.copy(
+                    dark = updated,
+                    light = spec.light.copy(
+                        primaryHex = normPrimary,
+                        onPrimaryHex = autoContrastOnHex(normPrimary),
+                        secondaryHex = normSecondary,
+                        accentHex = normAccent
+                    )
+                )
+            } else {
+                spec.copy(light = updated)
+            }
+        }
+    }
+
     fun updateLiveFont(preset: ThemeFontPreset) {
         editLiveDraft { it.copy(fontPreset = preset) }
     }
@@ -244,6 +287,11 @@ class ThemeViewModel(
             val prepared = ImageLoaderUtil.loadAndCacheImage(context, uri)
             if (prepared != null) {
                 _inspirationImage.value = PendingAttachment(uri, prepared.bitmap, prepared.persistedPath)
+                if (_aiState.value is AiThemeGenState.Error) {
+                    _aiState.value = AiThemeGenState.Idle
+                }
+            } else {
+                _aiState.value = AiThemeGenState.Error("Could not read the selected inspiration image.")
             }
         }
     }
@@ -284,9 +332,7 @@ class ThemeViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI theme generation failed", e)
-                _aiState.value = AiThemeGenState.Error(
-                    e.localizedMessage ?: "Failed to generate Stitch theme."
-                )
+                _aiState.value = AiThemeGenState.Error(HydrogenAiService.formatUserError(e))
             }
         }
     }
@@ -318,11 +364,13 @@ class ThemeViewModel(
                 backgroundHex = normDarkBg,
                 surfaceHex = normDarkSurface,
                 primaryHex = normPrimary,
+                onPrimaryHex = autoContrastOnHex(normPrimary),
                 secondaryHex = normSecondary,
                 accentHex = normAccent
             ),
             light = base.light.copy(
                 primaryHex = normPrimary,
+                onPrimaryHex = autoContrastOnHex(normPrimary),
                 secondaryHex = normSecondary,
                 accentHex = normAccent
             ),
@@ -339,19 +387,23 @@ class ThemeViewModel(
 
     fun applyAccentFromStitchBlueprint(title: String, accentHex: String, surfaceHex: String) {
         val base = activeTheme.value
+        val normDarkPrimary = normalizeHex(accentHex, base.dark.primaryHex)
+        val normLightPrimary = normalizeHex(accentHex, base.light.primaryHex)
         val customSpec = DevThemeSpec(
             id = "stitch_palette_${System.currentTimeMillis()}",
             name = "${title.take(18)} Theme",
             tagline = "Extracted from Google Stitch blueprint",
             isBuiltIn = false,
             dark = base.dark.copy(
-                primaryHex = normalizeHex(accentHex, base.dark.primaryHex),
+                primaryHex = normDarkPrimary,
+                onPrimaryHex = autoContrastOnHex(normDarkPrimary),
                 surfaceHex = normalizeHex(surfaceHex, base.dark.surfaceHex),
-                accentHex = normalizeHex(accentHex, base.dark.accentHex)
+                accentHex = normDarkPrimary
             ),
             light = base.light.copy(
-                primaryHex = normalizeHex(accentHex, base.light.primaryHex),
-                accentHex = normalizeHex(accentHex, base.light.accentHex)
+                primaryHex = normLightPrimary,
+                onPrimaryHex = autoContrastOnHex(normLightPrimary),
+                accentHex = normLightPrimary
             ),
             fontPreset = base.fontPreset,
             cornerStyle = base.cornerStyle,
@@ -378,6 +430,10 @@ class ThemeViewModel(
     }
 
     fun deleteCustomTheme(themeId: String) {
+        if (_liveDraftTheme.value?.id == themeId) {
+            _liveDraftTheme.value = null
+            _surfaceContrast.value = 1.0f
+        }
         viewModelScope.launch {
             if (activeTheme.value.id == themeId) {
                 repository.setActiveThemeId(BuiltInThemes.OBSIDIAN_MONO.id)

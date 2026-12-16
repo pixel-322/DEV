@@ -6,6 +6,8 @@
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
   const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
+  const NEURAL_METRICS_KEY = 'dev_ai_neural_metrics_v1';
+
   const els = {
     sidebar: document.getElementById('sidebar'),
     backdrop: document.getElementById('drawer-backdrop'),
@@ -29,7 +31,9 @@
     statusBanner: document.getElementById('status-banner'),
     neuralBar: document.getElementById('neural-bar'),
     neuralStatusText: document.getElementById('neural-status-text'),
+    neuralLiveChip: document.getElementById('neural-live-chip'),
     neuralProgressLabel: document.getElementById('neural-progress-label'),
+    neuralMetricsBtn: document.getElementById('neural-metrics-btn'),
     neuralLoadBtn: document.getElementById('neural-load-btn'),
     neuralUnloadBtn: document.getElementById('neural-unload-btn'),
     neuralProgressTrack: document.getElementById('neural-progress-track'),
@@ -58,6 +62,33 @@
     installModal: document.getElementById('install-modal'),
     installModalText: document.getElementById('install-modal-text'),
     installModalClose: document.getElementById('install-modal-close'),
+    metricsModal: document.getElementById('metrics-modal'),
+    metricsBackendBadge: document.getElementById('metrics-backend-badge'),
+    metricsSubtitle: document.getElementById('metrics-subtitle'),
+    metricsRefreshBtn: document.getElementById('metrics-refresh-btn'),
+    metricsModalClose: document.getElementById('metrics-modal-close'),
+    metricSpeedVal: document.getElementById('metric-speed-val'),
+    metricSpeedSub: document.getElementById('metric-speed-sub'),
+    metricTtftVal: document.getElementById('metric-ttft-val'),
+    metricTtftSub: document.getElementById('metric-ttft-sub'),
+    metricMemVal: document.getElementById('metric-mem-val'),
+    metricMemSub: document.getElementById('metric-mem-sub'),
+    metricTokVal: document.getElementById('metric-tok-val'),
+    metricTokSub: document.getElementById('metric-tok-sub'),
+    metricsChartWrap: document.getElementById('metrics-chart-wrap'),
+    metricsLoadTime: document.getElementById('metrics-load-time'),
+    metricCacheLabel: document.getElementById('metric-cache-label'),
+    metricCacheFill: document.getElementById('metric-cache-fill'),
+    metricCacheSub: document.getElementById('metric-cache-sub'),
+    metricHeapLabel: document.getElementById('metric-heap-label'),
+    metricHeapFill: document.getElementById('metric-heap-fill'),
+    metricHeapSub: document.getElementById('metric-heap-sub'),
+    metricsHwChips: document.getElementById('metrics-hw-chips'),
+    metricsRunsCount: document.getElementById('metrics-runs-count'),
+    metricsRunsList: document.getElementById('metrics-runs-list'),
+    metricsClearBtn: document.getElementById('metrics-clear-btn'),
+    metricsToggleModelBtn: document.getElementById('metrics-toggle-model-btn'),
+    metricsDoneBtn: document.getElementById('metrics-done-btn'),
     exportModal: document.getElementById('export-modal'),
     exportModalSubtitle: document.getElementById('export-modal-subtitle'),
     exportModalClose: document.getElementById('export-modal-close'),
@@ -88,8 +119,27 @@
   let deferredInstallPrompt = null;
   let toastTimer = null;
   let recognition = null;
+  let metricsPollTimer = null;
 
-  // Offline Neural Web Worker runtime state
+  function loadNeuralRuns() {
+    try {
+      const raw = localStorage.getItem(NEURAL_METRICS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveNeuralRuns(runs) {
+    try {
+      localStorage.setItem(NEURAL_METRICS_KEY, JSON.stringify(runs.slice(-24)));
+    } catch (_) {
+      // ignore quota errors
+    }
+  }
+
+  // Offline Neural Web Worker runtime state + live telemetry
   const neural = {
     worker: null,
     state: 'idle', // idle | downloading | ready | generating | error
@@ -98,7 +148,12 @@
     activeRequestId: null,
     resolveGen: null,
     rejectGen: null,
-    onToken: null
+    onToken: null,
+    runs: loadNeuralRuns(),
+    liveMetrics: null,
+    telemetry: null,
+    memory: null,
+    browserProbe: null
   };
 
   function loadSessions() {
@@ -160,29 +215,65 @@
         neural.state = 'ready';
         neural.backend = msg.backend || neural.backend;
         neural.percent = 100;
+        if (msg.metrics) neural.telemetry = msg.metrics;
+        if (msg.memory) neural.memory = msg.memory;
         renderNeuralBar();
+        if (isMetricsModalOpen()) renderMetricsDashboard();
         showToast(`Local Qwen2.5 Neural ready (${neural.backend.toUpperCase()})`);
       } else if (msg.type === 'unloaded') {
         neural.state = 'idle';
         neural.percent = 0;
+        neural.liveMetrics = null;
+        if (msg.metrics) neural.telemetry = msg.metrics;
+        if (msg.memory) neural.memory = msg.memory;
         renderNeuralBar();
+        if (isMetricsModalOpen()) renderMetricsDashboard();
         showToast('Unloaded local neural weights');
+      } else if (msg.type === 'telemetry') {
+        neural.backend = msg.backend || neural.backend;
+        if (msg.metrics) neural.telemetry = msg.metrics;
+        if (msg.memory) neural.memory = msg.memory;
+        if (isMetricsModalOpen()) renderMetricsDashboard();
+      } else if (msg.type === 'metrics_tick' && msg.requestId === neural.activeRequestId) {
+        neural.liveMetrics = msg.liveMetrics || null;
+        renderNeuralBar();
+        if (isMetricsModalOpen()) renderMetricsDashboard();
       } else if (msg.type === 'error') {
         neural.state = 'error';
         renderNeuralBar(msg.message);
+        if (isMetricsModalOpen()) renderMetricsDashboard();
         showToast(msg.message || 'Neural model load error');
       } else if (msg.type === 'token' && msg.requestId === neural.activeRequestId) {
         if (neural.onToken) neural.onToken(msg.text || '');
       } else if (msg.type === 'gen_done' && msg.requestId === neural.activeRequestId) {
         neural.state = 'ready';
+        neural.liveMetrics = null;
+        if (msg.metrics) neural.telemetry = msg.metrics;
+        if (msg.memory) neural.memory = msg.memory;
+        if (msg.runMetrics) {
+          neural.runs.push(msg.runMetrics);
+          if (neural.runs.length > 24) neural.runs = neural.runs.slice(-24);
+          saveNeuralRuns(neural.runs);
+        }
+        renderNeuralBar();
+        if (isMetricsModalOpen()) renderMetricsDashboard();
         const res = neural.resolveGen;
         neural.activeRequestId = null;
         neural.resolveGen = null;
         neural.rejectGen = null;
         neural.onToken = null;
-        if (res) res({ text: msg.text || '', backend: msg.backend || neural.backend, latencyMs: msg.latencyMs || 0 });
+        if (res) {
+          res({
+            text: msg.text || '',
+            backend: msg.backend || neural.backend,
+            latencyMs: msg.latencyMs || 0,
+            tokensPerSec: msg.runMetrics ? msg.runMetrics.tokensPerSec : null
+          });
+        }
       } else if (msg.type === 'gen_error' && msg.requestId === neural.activeRequestId) {
         neural.state = 'ready';
+        neural.liveMetrics = null;
+        renderNeuralBar();
         const rej = neural.rejectGen;
         neural.activeRequestId = null;
         neural.resolveGen = null;
@@ -205,6 +296,7 @@
     neural.percent = 1;
     renderNeuralBar('Starting Qwen2.5-0.5B download…');
     ensureNeuralWorker().postMessage({ type: 'load' });
+    if (isMetricsModalOpen()) renderMetricsDashboard();
   }
 
   function unloadLocalNeuralModel() {
@@ -216,6 +308,7 @@
     return new Promise((resolve, reject) => {
       const requestId = 'nr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
       neural.state = 'generating';
+      neural.liveMetrics = null;
       neural.activeRequestId = requestId;
       neural.resolveGen = resolve;
       neural.rejectGen = reject;
@@ -236,6 +329,23 @@
     if (!show) return;
 
     const beLabel = neural.backend === 'webgpu' ? 'WebGPU' : 'Wasm';
+    const lastRun = neural.runs.length ? neural.runs[neural.runs.length - 1] : null;
+    const liveSpeed = neural.liveMetrics ? neural.liveMetrics.tokensPerSec : (lastRun ? lastRun.tokensPerSec : null);
+
+    if (neural.state === 'generating' && liveSpeed) {
+      els.neuralLiveChip.textContent = `${liveSpeed} tok/s live`;
+      els.neuralLiveChip.classList.remove('hidden');
+    } else if (neural.state === 'ready' && liveSpeed) {
+      const heapNote = neural.memory && neural.memory.heapUsedMb ? ` · ${neural.memory.heapUsedMb} MB` : '';
+      els.neuralLiveChip.textContent = `${liveSpeed} tok/s${heapNote}`;
+      els.neuralLiveChip.classList.remove('hidden');
+    } else if (neural.memory && neural.memory.heapUsedMb && neural.state === 'ready') {
+      els.neuralLiveChip.textContent = `${neural.memory.heapUsedMb} MB RAM`;
+      els.neuralLiveChip.classList.remove('hidden');
+    } else {
+      els.neuralLiveChip.classList.add('hidden');
+    }
+
     if (neural.state === 'idle') {
       els.neuralStatusText.textContent = 'Local Qwen2.5-0.5B Neural (WebGPU / Wasm) · Optional (~350 MB cached)';
       els.neuralProgressLabel.classList.add('hidden');
@@ -269,6 +379,360 @@
       els.neuralLoadBtn.textContent = 'Retry Load';
       els.neuralUnloadBtn.classList.add('hidden');
     }
+  }
+
+  // ---------------- Qwen2.5 WebGPU / Wasm Telemetry Dashboard ----------------
+  function isMetricsModalOpen() {
+    return els.metricsModal && !els.metricsModal.classList.contains('hidden');
+  }
+
+  async function collectBrowserProbe() {
+    const probe = {
+      mainHeapUsedMb: null,
+      mainHeapLimitMb: null,
+      storageUsedMb: null,
+      storageQuotaMb: null,
+      webgpuSupported: Boolean(navigator.gpu),
+      adapterName: null,
+      maxBufferMb: null,
+      maxStorageBindingMb: null,
+      hardwareThreads: navigator.hardwareConcurrency || null,
+      deviceMemoryGb: typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null
+    };
+
+    try {
+      const mem = performance && performance.memory;
+      if (mem && typeof mem.usedJSHeapSize === 'number') {
+        probe.mainHeapUsedMb = Number((mem.usedJSHeapSize / (1024 * 1024)).toFixed(1));
+        probe.mainHeapLimitMb = Number((mem.jsHeapSizeLimit / (1024 * 1024)).toFixed(1));
+      }
+    } catch (_) {}
+
+    try {
+      if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        if (typeof est.usage === 'number') probe.storageUsedMb = Number((est.usage / (1024 * 1024)).toFixed(1));
+        if (typeof est.quota === 'number') probe.storageQuotaMb = Number((est.quota / (1024 * 1024)).toFixed(1));
+      }
+    } catch (_) {}
+
+    if (navigator.gpu) {
+      try {
+        const adapter = await navigator.gpu.requestAdapter();
+        if (adapter) {
+          const info = adapter.info || {};
+          const limits = adapter.limits || {};
+          probe.adapterName = info.description || info.device || info.vendor || 'WebGPU Adapter';
+          if (typeof limits.maxBufferSize === 'number') {
+            probe.maxBufferMb = Math.round(limits.maxBufferSize / (1024 * 1024));
+          }
+          if (typeof limits.maxStorageBufferBindingSize === 'number') {
+            probe.maxStorageBindingMb = Math.round(limits.maxStorageBufferBindingSize / (1024 * 1024));
+          }
+        }
+      } catch (_) {}
+    }
+
+    neural.browserProbe = probe;
+    return probe;
+  }
+
+  async function refreshTelemetrySnapshot() {
+    if (neural.worker) {
+      neural.worker.postMessage({ type: 'get_telemetry' });
+    }
+    await collectBrowserProbe();
+    if (isMetricsModalOpen()) renderMetricsDashboard();
+  }
+
+  function renderMetricsChartSvg(runs) {
+    els.metricsChartWrap.textContent = '';
+    if (!runs.length) {
+      const empty = document.createElement('div');
+      empty.className = 'metrics-empty-chart';
+      empty.textContent = 'Run at least one local Qwen2.5 prompt to plot live inference speed (tok/s) and TTFT latency.';
+      els.metricsChartWrap.appendChild(empty);
+      return;
+    }
+
+    const recent = runs.slice(-16);
+    const width = 560;
+    const height = 148;
+    const padL = 36;
+    const padR = 38;
+    const padT = 18;
+    const padB = 24;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    const maxSpeed = Math.max(5, ...recent.map((r) => Number(r.tokensPerSec) || 0)) * 1.15;
+    const maxTtft = Math.max(200, ...recent.map((r) => Number(r.ttftMs) || 0)) * 1.15;
+
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${width} ${height}`,
+      width: '100%',
+      height: 148,
+      role: 'img',
+      'aria-label': 'Qwen2.5 inference speed and first-token latency chart'
+    });
+
+    // Subtle horizontal grid lines
+    for (let i = 0; i <= 2; i++) {
+      const y = padT + (plotH * i) / 2;
+      svg.appendChild(svgEl('line', {
+        x1: padL, y1: y, x2: width - padR, y2: y,
+        stroke: '#182236', 'stroke-width': 1, 'stroke-dasharray': i < 2 ? '3 3' : '0'
+      }));
+    }
+
+    const n = recent.length;
+    const slotW = plotW / Math.max(1, n);
+    const barW = Math.min(24, Math.max(8, slotW * 0.54));
+    const ttftPoints = [];
+
+    recent.forEach((run, i) => {
+      const speed = Number(run.tokensPerSec) || 0;
+      const ttft = Number(run.ttftMs) || 0;
+      const cx = padL + slotW * i + slotW / 2;
+      const barH = Math.max(3, (speed / maxSpeed) * plotH);
+      const barY = padT + plotH - barH;
+
+      svg.appendChild(svgEl('rect', {
+        x: (cx - barW / 2).toFixed(1),
+        y: barY.toFixed(1),
+        width: barW.toFixed(1),
+        height: barH.toFixed(1),
+        rx: 3,
+        fill: i === n - 1 ? '#60a5fa' : '#2979ff',
+        opacity: i === n - 1 ? '0.95' : '0.68'
+      }));
+
+      const ty = padT + plotH - (ttft / maxTtft) * plotH;
+      ttftPoints.push({ x: cx, y: ty });
+    });
+
+    if (ttftPoints.length >= 2) {
+      const d = ttftPoints.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ');
+      svg.appendChild(svgEl('path', {
+        d, fill: 'none', stroke: '#ff4d6d', 'stroke-width': 2, 'stroke-linejoin': 'round'
+      }));
+    }
+    for (const pt of ttftPoints) {
+      svg.appendChild(svgEl('circle', {
+        cx: pt.x.toFixed(1), cy: pt.y.toFixed(1), r: 3.2,
+        fill: '#ff1744', stroke: '#050507', 'stroke-width': 1
+      }));
+    }
+
+    svg.appendChild(svgEl('text', {
+      x: padL - 4, y: padT + 4, 'text-anchor': 'end', fill: '#60a5fa',
+      'font-size': 9.5, 'font-family': 'Source Code Pro, monospace'
+    }, `${Math.round(maxSpeed)}`));
+    svg.appendChild(svgEl('text', {
+      x: padL - 4, y: padT + plotH + 3, 'text-anchor': 'end', fill: '#9ca6ba',
+      'font-size': 9.5, 'font-family': 'Source Code Pro, monospace'
+    }, '0'));
+    svg.appendChild(svgEl('text', {
+      x: width - padR + 4, y: padT + 4, 'text-anchor': 'start', fill: '#ff4d6d',
+      'font-size': 9.5, 'font-family': 'Source Code Pro, monospace'
+    }, `${Math.round(maxTtft)}ms`));
+    svg.appendChild(svgEl('text', {
+      x: padL, y: height - 5, fill: '#9ca6ba',
+      'font-size': 9.5, 'font-family': 'Source Code Pro, monospace'
+    }, `Last ${recent.length} run${recent.length > 1 ? 's' : ''} (tok/s left · TTFT right)`));
+
+    els.metricsChartWrap.appendChild(svg);
+  }
+
+  function renderMetricsDashboard() {
+    const t = neural.telemetry || {};
+    const m = neural.memory || {};
+    const p = neural.browserProbe || {};
+    const runs = neural.runs || [];
+    const lastRun = runs.length ? runs[runs.length - 1] : null;
+    const live = neural.liveMetrics;
+
+    // Backend badge & subtitle
+    const be = t.backend || neural.backend || (p.webgpuSupported ? 'webgpu' : 'wasm');
+    const isLoaded = neural.state === 'ready' || neural.state === 'generating';
+    els.metricsBackendBadge.className = 'metrics-backend-badge mono-num';
+    if (neural.state === 'generating') {
+      els.metricsBackendBadge.textContent = `${be.toUpperCase()} · STREAMING`;
+      els.metricsBackendBadge.classList.add('crimson');
+    } else if (isLoaded) {
+      els.metricsBackendBadge.textContent = `${be.toUpperCase()} · LOADED`;
+    } else if (neural.state === 'downloading') {
+      els.metricsBackendBadge.textContent = `${be.toUpperCase()} · ${neural.percent}%`;
+    } else {
+      els.metricsBackendBadge.textContent = `${p.webgpuSupported ? 'WEBGPU READY' : 'WASM READY'} · STANDBY`;
+    }
+
+    const adapterLabel = t.adapterName || p.adapterName || (p.webgpuSupported ? 'WebGPU Compatible GPU' : 'WebAssembly SIMD CPU');
+    els.metricsSubtitle.textContent = `onnx-community/Qwen2.5-0.5B-Instruct (q4) · ${adapterLabel}`;
+
+    // KPI 1: Inference speed
+    const curSpeed = live ? live.tokensPerSec : (t.lastTokensPerSec ?? (lastRun ? lastRun.tokensPerSec : null));
+    const peakSpeed = Math.max(t.peakTokensPerSec || 0, ...runs.map((r) => Number(r.tokensPerSec) || 0));
+    els.metricSpeedVal.textContent = curSpeed !== null && curSpeed !== undefined ? `${curSpeed} tok/s` : '-- tok/s';
+    els.metricSpeedVal.className = 'metric-kpi-val mono-num ' + (curSpeed ? 'accent-blue' : '');
+    els.metricSpeedSub.textContent = peakSpeed > 0 ? `Peak: ${peakSpeed.toFixed(1)} tok/s` : 'Peak: -- tok/s';
+
+    // KPI 2: First token latency (TTFT) & Average speed
+    const curTtft = live ? live.ttftMs : (t.lastTtftMs ?? (lastRun ? lastRun.ttftMs : null));
+    const avgSpeed = runs.length
+      ? (runs.reduce((acc, r) => acc + (Number(r.tokensPerSec) || 0), 0) / runs.length).toFixed(1)
+      : null;
+    els.metricTtftVal.textContent = curTtft !== null && curTtft !== undefined ? `${curTtft} ms` : '-- ms';
+    els.metricTtftVal.className = 'metric-kpi-val mono-num ' + (curTtft ? 'accent-crimson' : '');
+    els.metricTtftSub.textContent = avgSpeed ? `Avg: ${avgSpeed} tok/s (${runs.length} runs)` : 'Avg: -- tok/s';
+
+    // KPI 3: Memory footprint
+    const workerHeap = m.heapUsedMb;
+    const mainHeap = p.mainHeapUsedMb;
+    const totalHeap = (workerHeap !== null && workerHeap !== undefined) || (mainHeap !== null && mainHeap !== undefined)
+      ? Number(((workerHeap || 0) + (mainHeap || 0)).toFixed(1))
+      : null;
+    const storageMb = m.storageUsedMb ?? p.storageUsedMb;
+
+    if (totalHeap !== null) {
+      els.metricMemVal.textContent = `${totalHeap} MB`;
+      els.metricMemSub.textContent = `Worker ${workerHeap ?? '--'} MB · UI ${mainHeap ?? '--'} MB`;
+    } else if (storageMb !== null && storageMb !== undefined) {
+      els.metricMemVal.textContent = `${storageMb} MB`;
+      els.metricMemSub.textContent = 'Cached storage (JS heap restricted)';
+    } else {
+      els.metricMemVal.textContent = '~350 MB';
+      els.metricMemSub.textContent = 'Q4 weight footprint when cached';
+    }
+
+    // KPI 4: Tokens processed
+    const totalGen = Math.max(
+      t.totalTokensGenerated || 0,
+      runs.reduce((acc, r) => acc + (Number(r.generatedTokens) || 0), 0)
+    );
+    const lastIn = live ? live.promptTokens : (t.lastPromptTokens ?? (lastRun ? lastRun.promptTokens : 0));
+    const lastOut = live ? live.tokensGenerated : (t.lastGeneratedTokens ?? (lastRun ? lastRun.generatedTokens : 0));
+    els.metricTokVal.textContent = String(totalGen);
+    els.metricTokSub.textContent = `Last: ${lastIn || 0} in / ${lastOut || 0} out`;
+
+    // Chart
+    renderMetricsChartSvg(runs);
+
+    // Load time & breakdown meters
+    els.metricsLoadTime.textContent = t.loadDurationMs
+      ? `Init & compile: ${(t.loadDurationMs / 1000).toFixed(2)}s`
+      : 'Init & compile: --';
+
+    // Storage / Cache meter
+    const usedMb = m.storageUsedMb ?? p.storageUsedMb;
+    const quotaMb = m.storageQuotaMb ?? p.storageQuotaMb;
+    const dlMb = m.downloadedMb;
+    const totMb = m.totalModelMb;
+    if (usedMb !== null && usedMb !== undefined && quotaMb) {
+      const pct = Math.max(2, Math.min(100, (usedMb / Math.min(quotaMb, Math.max(usedMb * 2, 2048))) * 100));
+      els.metricCacheLabel.textContent = `${usedMb} MB / ${(quotaMb / 1024).toFixed(1)} GB quota`;
+      els.metricCacheFill.style.width = `${pct.toFixed(1)}%`;
+      els.metricCacheSub.textContent = dlMb
+        ? `Session weights fetched: ${dlMb}${totMb ? ` / ${totMb}` : ''} MB (persisted in browser Cache)`
+        : 'Includes cached ONNX Q4 weights & encrypted RAG vault';
+    } else {
+      els.metricCacheLabel.textContent = dlMb ? `${dlMb} MB` : 'Unavailable';
+      els.metricCacheFill.style.width = dlMb ? '35%' : '0%';
+      els.metricCacheSub.textContent = 'Browser storage estimate unavailable in this context';
+    }
+
+    // JS Heap meter
+    const workerLimit = m.heapLimitMb || p.mainHeapLimitMb;
+    if (totalHeap !== null && workerLimit) {
+      const heapPct = Math.max(2, Math.min(100, (totalHeap / workerLimit) * 100));
+      els.metricHeapLabel.textContent = `${totalHeap} / ${workerLimit} MB (${heapPct.toFixed(1)}%)`;
+      els.metricHeapFill.style.width = `${heapPct.toFixed(1)}%`;
+      els.metricHeapSub.textContent = `Worker heap: ${workerHeap ?? '--'} MB · WebGPU VRAM stays browser-isolated`;
+    } else {
+      els.metricHeapLabel.textContent = 'Browser Restricted';
+      els.metricHeapFill.style.width = '0%';
+      els.metricHeapSub.textContent = 'Detailed JS heap telemetry requires Chromium performance.memory';
+    }
+
+    // Hardware chips
+    els.metricsHwChips.textContent = '';
+    const addHwChip = (txt) => {
+      const chip = document.createElement('span');
+      chip.className = 'stat-chip';
+      chip.textContent = txt;
+      els.metricsHwChips.appendChild(chip);
+    };
+    addHwChip(`Runtime: ${be.toUpperCase()}`);
+    if (t.maxBufferMb || p.maxBufferMb) addHwChip(`Max GPU Buffer: ${t.maxBufferMb || p.maxBufferMb} MB`);
+    if (t.maxStorageBindingMb || p.maxStorageBindingMb) {
+      addHwChip(`Max Storage Binding: ${t.maxStorageBindingMb || p.maxStorageBindingMb} MB`);
+    }
+    if (t.hardwareThreads || p.hardwareThreads) addHwChip(`CPU Threads: ${t.hardwareThreads || p.hardwareThreads}`);
+    if (t.deviceMemoryGb || p.deviceMemoryGb) addHwChip(`Device RAM: ~${t.deviceMemoryGb || p.deviceMemoryGb} GB`);
+
+    // Runs list
+    els.metricsRunsCount.textContent = `${runs.length} run${runs.length === 1 ? '' : 's'}`;
+    els.metricsRunsList.textContent = '';
+    if (!runs.length) {
+      const hint = document.createElement('div');
+      hint.className = 'typing-caption';
+      hint.textContent = 'No local Qwen2.5 inference runs recorded yet.';
+      els.metricsRunsList.appendChild(hint);
+    } else {
+      for (const run of [...runs].reverse()) {
+        const row = document.createElement('div');
+        row.className = 'metric-run-row';
+
+        const timeEl = document.createElement('span');
+        const dt = run.timestamp ? new Date(run.timestamp) : new Date();
+        timeEl.textContent = dt.toTimeString().slice(0, 8);
+
+        const beEl = document.createElement('span');
+        beEl.className = 'metric-run-backend';
+        beEl.textContent = String(run.backend || 'wasm').toUpperCase();
+
+        const tokEl = document.createElement('span');
+        tokEl.textContent = `${run.promptTokens || 0}→${run.generatedTokens || 0} tok`;
+
+        const ttftEl = document.createElement('span');
+        ttftEl.className = 'metric-run-ttft';
+        ttftEl.textContent = `TTFT ${run.ttftMs || 0}ms`;
+
+        const spdEl = document.createElement('span');
+        spdEl.className = 'metric-run-speed';
+        spdEl.textContent = `${run.tokensPerSec || 0} tok/s`;
+
+        row.append(timeEl, beEl, tokEl, ttftEl, spdEl);
+        els.metricsRunsList.appendChild(row);
+      }
+    }
+
+    // Footer model toggle button state
+    if (neural.state === 'ready' || neural.state === 'generating') {
+      els.metricsToggleModelBtn.textContent = 'Unload Weights';
+      els.metricsToggleModelBtn.disabled = neural.state === 'generating';
+    } else if (neural.state === 'downloading') {
+      els.metricsToggleModelBtn.textContent = `Caching (${neural.percent}%)…`;
+      els.metricsToggleModelBtn.disabled = true;
+    } else {
+      els.metricsToggleModelBtn.textContent = 'Load Local AI (~350 MB)';
+      els.metricsToggleModelBtn.disabled = false;
+    }
+  }
+
+  async function openMetricsModal() {
+    els.metricsModal.classList.remove('hidden');
+    await refreshTelemetrySnapshot();
+    clearInterval(metricsPollTimer);
+    metricsPollTimer = setInterval(() => {
+      if (isMetricsModalOpen()) refreshTelemetrySnapshot();
+    }, 1500);
+  }
+
+  function closeMetricsModal() {
+    els.metricsModal.classList.add('hidden');
+    clearInterval(metricsPollTimer);
+    metricsPollTimer = null;
   }
 
   function updateModeUi() {
@@ -989,7 +1453,8 @@
         metaText.className = 'ai-meta-text ' + (msg.isLocalOffline ? 'offline' : 'online');
         const label = msg.modelLabel || (msg.isLocalOffline ? 'Local Offline' : 'Gemini 3.5 Flash Lite');
         const latencyPart = msg.latencyMs ? ` · ${(msg.latencyMs / 1000).toFixed(2)}s` : (isStreamingThis ? ' · streaming…' : '');
-        metaText.textContent = `Dev AI · ${label}${latencyPart}`;
+        const speedPart = msg.tokensPerSec ? ` · ${msg.tokensPerSec} tok/s` : '';
+        metaText.textContent = `Dev AI · ${label}${latencyPart}${speedPart}`;
         metaBar.appendChild(metaText);
 
         if (!isStreamingThis) {
@@ -1320,6 +1785,7 @@
           activeStreamingMsg.content = activeStreamingMsg.content.trim() || genRes.text || '(Stopped)';
           activeStreamingMsg.modelLabel = `Local Qwen2.5 Neural (${(genRes.backend || neural.backend).toUpperCase()})`;
           activeStreamingMsg.latencyMs = genRes.latencyMs || (Date.now() - startedAt);
+          if (genRes.tokensPerSec) activeStreamingMsg.tokensPerSec = genRes.tokensPerSec;
         } else {
           // 3. Instant fallback before Qwen2.5 weights are downloaded (casual greetings + BM25 RAG)
           const res = await window.DevOfflineEngine.solveOffline(text, els.domainSelect.value, toneMode);
@@ -1494,9 +1960,28 @@
     updateModeUi();
   });
 
-  // Offline Neural loader buttons
+  // Offline Neural loader + Telemetry Dashboard buttons
   els.neuralLoadBtn.addEventListener('click', loadLocalNeuralModel);
   els.neuralUnloadBtn.addEventListener('click', unloadLocalNeuralModel);
+  els.neuralMetricsBtn.addEventListener('click', openMetricsModal);
+  els.neuralLiveChip.addEventListener('click', openMetricsModal);
+  els.metricsModalClose.addEventListener('click', closeMetricsModal);
+  els.metricsDoneBtn.addEventListener('click', closeMetricsModal);
+  els.metricsRefreshBtn.addEventListener('click', refreshTelemetrySnapshot);
+  els.metricsModal.addEventListener('click', (e) => {
+    if (e.target === els.metricsModal) closeMetricsModal();
+  });
+  els.metricsClearBtn.addEventListener('click', () => {
+    neural.runs = [];
+    saveNeuralRuns([]);
+    renderNeuralBar();
+    renderMetricsDashboard();
+    showToast('Cleared inference metrics history');
+  });
+  els.metricsToggleModelBtn.addEventListener('click', () => {
+    if (neural.state === 'ready') unloadLocalNeuralModel();
+    else loadLocalNeuralModel();
+  });
 
   // Casual vs Hyper-Focus toggle
   els.toneToggleBtn.addEventListener('click', () => {
@@ -1556,7 +2041,10 @@
     if (e.target === els.exportModal) closeExportModal();
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.exportModal.classList.contains('hidden')) closeExportModal();
+    if (e.key === 'Escape') {
+      if (!els.exportModal.classList.contains('hidden')) closeExportModal();
+      if (isMetricsModalOpen()) closeMetricsModal();
+    }
   });
 
   els.exportFormatGroup.querySelectorAll('.format-seg').forEach((btn) => {

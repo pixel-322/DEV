@@ -126,6 +126,9 @@ class StitchViewModel(
 
     fun onPromptChanged(value: String) {
         _prompt.value = value
+        if (_genState.value is StitchGenState.Error) {
+            _genState.value = StitchGenState.Idle
+        }
     }
 
     fun selectTab(tab: StitchOutputTab) {
@@ -155,6 +158,11 @@ class StitchViewModel(
             val prepared = ImageLoaderUtil.loadAndCacheImage(context, uri)
             if (prepared != null) {
                 _referenceImage.value = PendingAttachment(uri, prepared.bitmap, prepared.persistedPath)
+                if (_genState.value is StitchGenState.Error) {
+                    _genState.value = StitchGenState.Idle
+                }
+            } else {
+                _genState.value = StitchGenState.Error("Could not read the selected reference image.")
             }
         }
     }
@@ -163,13 +171,18 @@ class StitchViewModel(
         _referenceImage.value = null
     }
 
-    fun generateScreen(activeTheme: DevThemeSpec, overridePrompt: String? = null) {
+    fun generateScreen(
+        activeTheme: DevThemeSpec,
+        isDark: Boolean = true,
+        overridePrompt: String? = null
+    ) {
         val targetPrompt = (overridePrompt ?: _prompt.value).trim()
         if (targetPrompt.isBlank()) return
         if (_genState.value is StitchGenState.Generating) return
 
         val refBitmap: Bitmap? = _referenceImage.value?.bitmap
         _prompt.value = targetPrompt
+        val activePrimary = if (isDark) activeTheme.dark.primaryHex else activeTheme.light.primaryHex
 
         viewModelScope.launch {
             _genState.value = StitchGenState.Generating
@@ -178,7 +191,7 @@ class StitchViewModel(
                 val result = aiService.generateStitchScreen(
                     prompt = targetPrompt,
                     activeThemeName = activeTheme.name,
-                    activePrimaryHex = activeTheme.dark.primaryHex,
+                    activePrimaryHex = activePrimary,
                     referenceImage = refBitmap
                 )
                 val insertedId = repository.saveStitchBlueprint(result.blueprint)
@@ -195,9 +208,7 @@ class StitchViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Stitch generation failed", e)
-                _genState.value = StitchGenState.Error(
-                    e.localizedMessage ?: "Failed to generate Google Stitch blueprint."
-                )
+                _genState.value = StitchGenState.Error(HydrogenAiService.formatUserError(e))
             }
         }
     }

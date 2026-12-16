@@ -103,6 +103,17 @@ fun DevTheme(
         label = "bubbleRadius"
     )
 
+    val onSecondary = if ((0.2126f * secondary.red + 0.7152f * secondary.green + 0.0722f * secondary.blue) > 0.56f) {
+        Color(0xFF09090B)
+    } else {
+        Color(0xFFFAFAFA)
+    }
+    val onTertiary = if ((0.2126f * accent.red + 0.7152f * accent.green + 0.0722f * accent.blue) > 0.56f) {
+        Color(0xFF09090B)
+    } else {
+        Color(0xFFFAFAFA)
+    }
+
     val colorScheme = if (useDark) {
         darkColorScheme(
             primary = primary,
@@ -110,11 +121,11 @@ fun DevTheme(
             primaryContainer = lerp(primary, background, 0.72f),
             onPrimaryContainer = primary,
             secondary = secondary,
-            onSecondary = Color(0xFF223148),
-            secondaryContainer = Color(0xFF384760),
-            onSecondaryContainer = Color(0xFFA6B6D3),
+            onSecondary = onSecondary,
+            secondaryContainer = lerp(secondary, background, 0.74f),
+            onSecondaryContainer = secondary,
             tertiary = accent,
-            onTertiary = Color(0xFF412D00),
+            onTertiary = onTertiary,
             tertiaryContainer = lerp(accent, background, 0.76f),
             onTertiaryContainer = accent,
             background = background,
@@ -142,11 +153,11 @@ fun DevTheme(
             primaryContainer = primary.copy(alpha = 0.12f),
             onPrimaryContainer = primary,
             secondary = secondary,
-            onSecondary = Color.White,
+            onSecondary = onSecondary,
             secondaryContainer = secondary.copy(alpha = 0.14f),
             onSecondaryContainer = secondary,
             tertiary = accent,
-            onTertiary = Color.White,
+            onTertiary = onTertiary,
             tertiaryContainer = accent.copy(alpha = 0.14f),
             onTertiaryContainer = accent,
             background = background,

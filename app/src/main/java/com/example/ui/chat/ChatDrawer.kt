@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DashboardCustomize
-import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,12 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.ChatSearchResult
 import com.example.ui.DevDestination
+import com.example.ui.components.DevBrandEmblem
 import com.example.ui.library.buildHighlightedText
 import com.example.ui.theme.LocalDevThemeExtras
 
@@ -107,16 +106,13 @@ internal fun DevNavigationDrawerContent(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clickable(onClick = onOpenAboutFounder)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                        contentDescription = "Dev AI",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .border(1.dp, extras.borderHairline, RoundedCornerShape(9.dp))
+                    DevBrandEmblem(
+                        size = 34.dp,
+                        cornerRadius = 9.dp,
+                        contentDescription = "Dev AI"
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
@@ -304,7 +300,7 @@ internal fun DevNavigationDrawerContent(
                                 }
                                 IconButton(
                                     onClick = { onDeleteSession(session.id) },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.DeleteOutline,
@@ -323,7 +319,7 @@ internal fun DevNavigationDrawerContent(
 
             // Clean sidebar utilities matching Dev AI Obsidian workspace
             DrawerNavRow(
-                icon = Icons.Outlined.LibraryBooks,
+                icon = Icons.AutoMirrored.Outlined.LibraryBooks,
                 label = "Chat Library & Export",
                 testTag = "drawer_nav_library",
                 onClick = { onNavigateDestination(DevDestination.LIBRARY) }

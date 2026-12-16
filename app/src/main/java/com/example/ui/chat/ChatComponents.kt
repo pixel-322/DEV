@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +67,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -75,10 +75,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.cloud.GroundingSource
 import com.example.data.cloud.GroundingSourceCodec
 import com.example.data.local.ChatMessageEntity
+import com.example.ui.components.DevBrandEmblem
 import com.example.ui.theme.ChatBubbleStyle
 import com.example.ui.theme.LocalDevThemeExtras
 import com.example.ui.theme.Surface25D
@@ -428,19 +428,13 @@ fun ChatMessageBubble(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                        contentDescription = "Dev AI",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .shadow(
-                                elevation = 6.dp,
-                                shape = RoundedCornerShape(8.dp),
-                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                            )
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, extras.borderHairline.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    DevBrandEmblem(
+                        size = 28.dp,
+                        cornerRadius = 8.dp,
+                        shadowElevation = 6.dp,
+                        borderColor = extras.borderHairline.copy(alpha = 0.85f),
+                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        contentDescription = "Dev AI"
                     )
                     Text(
                         text = buildString {
@@ -453,7 +447,7 @@ fun ChatMessageBubble(
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(
                         onClick = { onCopy(message.content) },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,
@@ -529,7 +523,9 @@ private fun GroundingSourcesRow(sources: List<GroundingSource>) {
                 containerColor = MaterialTheme.colorScheme.surface,
                 depth = 2.dp,
                 shadowElevation = 4.dp,
-                modifier = Modifier.testTag("grounding_source_$idx")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("grounding_source_$idx")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -664,18 +660,12 @@ fun StreamingAssistantBubble(
                         )
                     }
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                    contentDescription = "Dev AI thinking",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(
-                            width = 1.2.dp,
-                            color = primary.copy(alpha = 0.45f + 0.45f * auraPulse),
-                            shape = RoundedCornerShape(8.dp)
-                        )
+                DevBrandEmblem(
+                    size = 28.dp,
+                    cornerRadius = 8.dp,
+                    borderWidth = 1.2.dp,
+                    borderColor = primary.copy(alpha = 0.45f + 0.45f * auraPulse),
+                    contentDescription = "Dev AI thinking"
                 )
             }
             Text(

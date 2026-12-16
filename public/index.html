@@ -95,7 +95,9 @@
       <div class="neural-bar-main">
         <span id="neural-status-text" class="neural-status-text">Local Qwen2.5-0.5B Neural (WebGPU / Wasm) · Not loaded</span>
         <div class="neural-bar-actions">
+          <span id="neural-live-chip" class="neural-live-chip mono-num hidden">0.0 tok/s</span>
           <span id="neural-progress-label" class="mono-num hidden">0%</span>
+          <button id="neural-metrics-btn" class="neural-metrics-btn" type="button" title="Open Qwen2.5 memory & speed telemetry dashboard">Metrics</button>
           <button id="neural-load-btn" class="neural-action-btn" type="button">Load Local AI (~350 MB)</button>
           <button id="neural-unload-btn" class="neural-unload-btn hidden" type="button">Unload</button>
         </div>
@@ -217,6 +219,105 @@
       <p id="install-modal-text">Install Dev AI directly to your home screen for free — no app store or login needed.</p>
       <div class="modal-actions">
         <button id="install-modal-close" class="install-pill" type="button">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local Qwen2.5-0.5B WebGPU / Wasm Telemetry & Metrics Dashboard Modal -->
+  <div id="metrics-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="metrics-modal-title">
+    <div class="modal-card metrics-modal-card">
+      <div class="modal-head">
+        <div>
+          <div class="metrics-title-row">
+            <h2 id="metrics-modal-title">Qwen2.5-0.5B Telemetry</h2>
+            <span id="metrics-backend-badge" class="metrics-backend-badge mono-num">STANDBY</span>
+          </div>
+          <p id="metrics-subtitle" class="modal-sub">Real-time memory, browser cache, WebGPU adapter &amp; inference speed</p>
+        </div>
+        <div class="metrics-head-actions">
+          <button id="metrics-refresh-btn" class="secondary-pill metrics-refresh-btn" type="button">Refresh</button>
+          <button id="metrics-modal-close" class="icon-btn" type="button" aria-label="Close telemetry dashboard">&times;</button>
+        </div>
+      </div>
+
+      <div class="metrics-kpi-grid">
+        <div class="metric-kpi-card">
+          <div class="metric-kpi-label">Decode Speed</div>
+          <div id="metric-speed-val" class="metric-kpi-val mono-num">-- tok/s</div>
+          <div id="metric-speed-sub" class="metric-kpi-sub mono-num">Peak: -- tok/s</div>
+        </div>
+        <div class="metric-kpi-card">
+          <div class="metric-kpi-label">First Token (TTFT)</div>
+          <div id="metric-ttft-val" class="metric-kpi-val mono-num">-- ms</div>
+          <div id="metric-ttft-sub" class="metric-kpi-sub mono-num">Avg: -- tok/s</div>
+        </div>
+        <div class="metric-kpi-card">
+          <div class="metric-kpi-label">Memory Footprint</div>
+          <div id="metric-mem-val" class="metric-kpi-val mono-num">-- MB</div>
+          <div id="metric-mem-sub" class="metric-kpi-sub mono-num">JS Heap + Cache</div>
+        </div>
+        <div class="metric-kpi-card">
+          <div class="metric-kpi-label">Tokens Processed</div>
+          <div id="metric-tok-val" class="metric-kpi-val mono-num">0</div>
+          <div id="metric-tok-sub" class="metric-kpi-sub mono-num">Last: 0 in / 0 out</div>
+        </div>
+      </div>
+
+      <div class="metrics-panel">
+        <div class="metrics-panel-head">
+          <span class="export-section-label">Inference Speed &amp; TTFT History</span>
+          <span class="metrics-legend mono-num">Blue: tok/s · Crimson: TTFT</span>
+        </div>
+        <div id="metrics-chart-wrap" class="metrics-chart-wrap"></div>
+      </div>
+
+      <div class="metrics-panel">
+        <div class="metrics-panel-head">
+          <span class="export-section-label">Memory &amp; Hardware Breakdown</span>
+          <span id="metrics-load-time" class="metrics-legend mono-num">Load time: --</span>
+        </div>
+
+        <div class="res-meter-group">
+          <div class="res-meter-row">
+            <div class="res-meter-head">
+              <span>Origin Cache / Q4 Weights</span>
+              <span id="metric-cache-label" class="mono-num">--</span>
+            </div>
+            <div class="prob-track">
+              <div id="metric-cache-fill" class="prob-fill" style="width: 0%"></div>
+            </div>
+            <div id="metric-cache-sub" class="res-meter-sub mono-num">Measuring browser storage quota…</div>
+          </div>
+
+          <div class="res-meter-row">
+            <div class="res-meter-head">
+              <span>JS Heap (Worker + UI)</span>
+              <span id="metric-heap-label" class="mono-num">--</span>
+            </div>
+            <div class="prob-track">
+              <div id="metric-heap-fill" class="prob-fill crimson-fill" style="width: 0%"></div>
+            </div>
+            <div id="metric-heap-sub" class="res-meter-sub mono-num">WebGPU VRAM is isolated by browser sandbox</div>
+          </div>
+        </div>
+
+        <div id="metrics-hw-chips" class="artifact-stats"></div>
+      </div>
+
+      <div class="metrics-panel">
+        <div class="metrics-panel-head">
+          <span class="export-section-label">Recent Inference Runs</span>
+          <span id="metrics-runs-count" class="metrics-legend mono-num">0 runs</span>
+        </div>
+        <div id="metrics-runs-list" class="metrics-runs-list"></div>
+      </div>
+
+      <div class="modal-actions metrics-footer-actions">
+        <button id="metrics-clear-btn" class="secondary-pill" type="button">Clear History</button>
+        <div class="metrics-footer-right">
+          <button id="metrics-toggle-model-btn" class="neural-action-btn" type="button">Load Local AI</button>
+          <button id="metrics-done-btn" class="install-pill" type="button">Done</button>
+        </div>
       </div>
     </div>
   </div>

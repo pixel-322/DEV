@@ -200,7 +200,7 @@ class ChatViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Semantic search failed", e)
                 _semanticSearchState.value = SemanticSearchState.Error(
-                    e.localizedMessage ?: "Smart search failed. Try again."
+                    HydrogenAiService.formatUserError(e)
                 )
             }
         }
@@ -245,11 +245,11 @@ class ChatViewModel(
     ): com.example.data.local.ChatExportPayload? = repository.buildAllChatsExport(format)
 
     fun clearAllHistory() {
+        stopGeneration(savePartial = false)
+        _activeSessionId.value = null
+        _highlightedMessageId.value = null
+        _streamState.value = ChatStreamState.Idle
         viewModelScope.launch {
-            stopGeneration()
-            _activeSessionId.value = null
-            _highlightedMessageId.value = null
-            _streamState.value = ChatStreamState.Idle
             repository.clearAllSessions()
         }
     }
@@ -267,7 +267,7 @@ class ChatViewModel(
     }
 
     fun openSearchResult(result: ChatSearchResult) {
-        stopGeneration()
+        stopGeneration(savePartial = true)
         _activeSessionId.value = result.summary.id
         _highlightedMessageId.value = result.matchedMessageId
         _thinkingDepth.value = runCatching {
@@ -283,7 +283,7 @@ class ChatViewModel(
     }
 
     fun startNewSession() {
-        stopGeneration()
+        stopGeneration(savePartial = true)
         _activeSessionId.value = null
         _highlightedMessageId.value = null
         _streamState.value = ChatStreamState.Idle
@@ -293,12 +293,13 @@ class ChatViewModel(
     }
 
     fun deleteSession(sessionId: Long) {
+        if (_activeSessionId.value == sessionId) {
+            stopGeneration(savePartial = false)
+            _activeSessionId.value = null
+            _highlightedMessageId.value = null
+            _streamState.value = ChatStreamState.Idle
+        }
         viewModelScope.launch {
-            if (_activeSessionId.value == sessionId) {
-                stopGeneration()
-                _activeSessionId.value = null
-                _streamState.value = ChatStreamState.Idle
-            }
             repository.deleteSession(sessionId)
         }
     }
@@ -355,22 +356,21 @@ class ChatViewModel(
         }
     }
 
-    fun stopGeneration() {
+    fun stopGeneration(savePartial: Boolean = true) {
         activeGenerationJob?.cancel()
         activeGenerationJob = null
         val current = _streamState.value
-        if (current is ChatStreamState.Streaming && current.text.isNotBlank()) {
-            val sessionId = _activeSessionId.value
-            if (sessionId != null) {
-                viewModelScope.launch {
-                    repository.addMessage(
-                        ChatMessageEntity(
-                            sessionId = sessionId,
-                            role = "model",
-                            content = current.text.trimEnd()
-                        )
+        val sessionId = _activeSessionId.value
+        if (savePartial && current is ChatStreamState.Streaming && current.text.isNotBlank() && sessionId != null) {
+            val partialText = current.text.trimEnd()
+            viewModelScope.launch {
+                repository.addMessage(
+                    ChatMessageEntity(
+                        sessionId = sessionId,
+                        role = "model",
+                        content = partialText
                     )
-                }
+                )
             }
         }
         _streamState.value = ChatStreamState.Idle
@@ -415,25 +415,32 @@ class ChatViewModel(
                 }
 
                 val priorMessages = repository.getMessagesSnapshot(sessionId)
-                val historyContent = priorMessages
-                    .filter { !it.isError && it.content.isNotBlank() }
-                    .takeLast(18)
-                    .map { msg ->
-                        content(role = if (msg.role == "user") "user" else "model") {
-                            text(msg.content)
-                        }
-                    }
+                val historyPairs = normalizeChatHistoryPairs(priorMessages)
+                val historyContent = historyPairs.map { (role, text) ->
+                    content(role = role) { text(text) }
+                }
 
-                repository.addMessage(
-                    ChatMessageEntity(
-                        sessionId = sessionId,
-                        role = "user",
-                        content = effectivePrompt,
-                        imageUri = attachment?.persistedPath,
-                        attachmentName = document?.displayName,
-                        attachmentMimeType = document?.mimeType
+                val lastValid = priorMessages.lastOrNull { !it.isError && it.content.isNotBlank() }
+                val isRetryingUnansweredPrompt = attachment == null &&
+                    document == null &&
+                    lastValid != null &&
+                    lastValid.role == "user" &&
+                    lastValid.imageUri == null &&
+                    lastValid.attachmentName == null &&
+                    lastValid.content.trim() == effectivePrompt
+
+                if (!isRetryingUnansweredPrompt) {
+                    repository.addMessage(
+                        ChatMessageEntity(
+                            sessionId = sessionId,
+                            role = "user",
+                            content = effectivePrompt,
+                            imageUri = attachment?.persistedPath,
+                            attachmentName = document?.displayName,
+                            attachmentMimeType = document?.mimeType
+                        )
                     )
-                )
+                }
 
                 val result = aiService.streamChatTurn(
                     history = historyContent,
@@ -493,7 +500,7 @@ class ChatViewModel(
         if (_streamState.value is ChatStreamState.Loading || _streamState.value is ChatStreamState.Streaming) return
 
         _inputText.value = ""
-        viewModelScope.launch {
+        activeGenerationJob = viewModelScope.launch {
             _streamState.value = ChatStreamState.Loading
             try {
                 val depth = _thinkingDepth.value
@@ -529,6 +536,8 @@ class ChatViewModel(
                     )
                 )
                 _streamState.value = ChatStreamState.Idle
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Offline compute failed", e)
                 _streamState.value = ChatStreamState.Error(
@@ -538,4 +547,36 @@ class ChatViewModel(
             }
         }
     }
+}
+
+/**
+ * Normalizes persisted messages into a strictly alternating user/model sequence
+ * ending with a "model" turn so Gemini multi-turn chat never fails on unpaired retries.
+ */
+internal fun normalizeChatHistoryPairs(
+    messages: List<ChatMessageEntity>,
+    maxEntries: Int = 18
+): List<Pair<String, String>> {
+    val coalesced = mutableListOf<Pair<String, String>>()
+    for (msg in messages) {
+        if (msg.isError) continue
+        val text = msg.content.trim()
+        if (text.isEmpty()) continue
+        val role = if (msg.role == "user") "user" else "model"
+        val prev = coalesced.lastOrNull()
+        if (prev == null) {
+            if (role == "user") {
+                coalesced += role to text
+            }
+        } else if (prev.first == role) {
+            coalesced[coalesced.lastIndex] = role to "${prev.second}\n\n$text"
+        } else {
+            coalesced += role to text
+        }
+    }
+    if (coalesced.lastOrNull()?.first == "user") {
+        coalesced.removeAt(coalesced.lastIndex)
+    }
+    val windowed = if (coalesced.size <= maxEntries) coalesced else coalesced.takeLast(maxEntries)
+    return if (windowed.firstOrNull()?.first == "model") windowed.drop(1) else windowed
 }

@@ -45,8 +45,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,15 +68,20 @@ import com.example.ui.theme.DevThemeSpec
 import com.example.ui.theme.LocalDevThemeExtras
 import com.example.ui.theme.ThemeTokenCodec
 import com.example.ui.theme.parseHexColor
+import com.example.ui.themes.GoogleStitchLiveThemePanel
+import com.example.ui.themes.SaveLiveThemeDialog
 import com.example.viewmodel.StitchGenState
 import com.example.viewmodel.StitchOutputTab
 import com.example.viewmodel.StitchViewModel
+import com.example.viewmodel.ThemeViewModel
 
 @Composable
 fun StitchStudioScreen(
     stitchViewModel: StitchViewModel,
+    themeViewModel: ThemeViewModel,
     activeTheme: DevThemeSpec,
     onApplyBlueprintPalette: (title: String, accentHex: String, surfaceHex: String) -> Unit,
+    onOpenFullThemeStudio: () -> Unit,
     onCopyText: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -87,6 +96,10 @@ fun StitchStudioScreen(
     val selectedChip by stitchViewModel.selectedFilterChip.collectAsStateWithLifecycle()
     val genState by stitchViewModel.genState.collectAsStateWithLifecycle()
     val savedBlueprints by stitchViewModel.savedBlueprints.collectAsStateWithLifecycle()
+    val isLiveDraftActive by themeViewModel.isLiveDraftActive.collectAsStateWithLifecycle()
+    val surfaceContrast by themeViewModel.surfaceContrast.collectAsStateWithLifecycle()
+
+    var showSaveDraftDialog by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -123,7 +136,9 @@ fun StitchStudioScreen(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, extras.borderHairline),
-                    modifier = Modifier.testTag("open_google_stitch_web_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_google_stitch_web_button")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -144,6 +159,36 @@ fun StitchStudioScreen(
                     }
                 }
             }
+        }
+
+        // Live Google Stitch Theme Studio Panel (Obsidian, Crimson & Electric Blue)
+        item {
+            GoogleStitchLiveThemePanel(
+                tokens = extras.activeTokens,
+                isDark = extras.isDark,
+                isLiveDraftActive = isLiveDraftActive,
+                surfaceContrast = surfaceContrast,
+                onApplySignaturePreset = { preset ->
+                    themeViewModel.applyLiveStitchAccentPreset(preset, extras.isDark)
+                },
+                onUpdateObsidianBase = { hex ->
+                    themeViewModel.applyLiveObsidianBase(hex, extras.isDark)
+                },
+                onUpdateSurfaceContrast = { boost ->
+                    themeViewModel.updateLiveSurfaceContrast(boost, extras.isDark)
+                },
+                onUpdateColorRole = { role, hex ->
+                    themeViewModel.updateLiveColor(role, hex, extras.isDark)
+                },
+                onResetDraft = {
+                    themeViewModel.discardLiveDraft()
+                    onShowMessage("Reverted live theme changes")
+                },
+                onRequestSaveTheme = { showSaveDraftDialog = true },
+                collapsible = true,
+                initiallyExpanded = true,
+                onOpenFullThemeStudio = onOpenFullThemeStudio
+            )
         }
 
         // Compact Prompt Input
@@ -209,7 +254,7 @@ fun StitchStudioScreen(
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("stitch_attach_ref_button")
                     ) {
                         Icon(
@@ -220,12 +265,12 @@ fun StitchStudioScreen(
                     }
 
                     Button(
-                        onClick = { stitchViewModel.generateScreen(activeTheme) },
+                        onClick = { stitchViewModel.generateScreen(activeTheme = activeTheme, isDark = extras.isDark) },
                         enabled = prompt.isNotBlank() && genState !is StitchGenState.Generating,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("stitch_generate_button")
                     ) {
                         if (genState is StitchGenState.Generating) {
@@ -312,7 +357,9 @@ fun StitchStudioScreen(
                                     1.dp,
                                     if (active) MaterialTheme.colorScheme.primary else extras.borderHairline
                                 ),
-                                modifier = Modifier.height(36.dp)
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(36.dp)
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -335,7 +382,8 @@ fun StitchStudioScreen(
                                 blueprint = bp,
                                 selectedChip = selectedChip,
                                 onSelectChip = { stitchViewModel.selectFilterChip(it) },
-                                onPrimaryCtaClicked = { label -> onShowMessage(label) }
+                                onPrimaryCtaClicked = { label -> onShowMessage(label) },
+                                syncLiveTheme = isLiveDraftActive
                             )
                         }
                         StitchOutputTab.SPEC -> {
@@ -379,12 +427,13 @@ fun StitchStudioScreen(
                                 if (isSelected) MaterialTheme.colorScheme.primary else extras.borderHairline
                             ),
                             modifier = Modifier
-                                .width(180.dp)
+                                .width(196.dp)
+                                .minimumInteractiveComponentSize()
                                 .clickable { stitchViewModel.selectBlueprint(item) }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -403,13 +452,13 @@ fun StitchStudioScreen(
                                 )
                                 IconButton(
                                     onClick = { stitchViewModel.deleteBlueprint(item.id) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.DeleteOutline,
                                         contentDescription = "Delete",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -418,6 +467,18 @@ fun StitchStudioScreen(
                 }
             }
         }
+    }
+
+    if (showSaveDraftDialog) {
+        SaveLiveThemeDialog(
+            initialName = "${activeTheme.name.removeSuffix(" Live")} Stitch",
+            onDismiss = { showSaveDraftDialog = false },
+            onSave = { name ->
+                val saved = themeViewModel.saveLiveDraftAsTheme(name)
+                showSaveDraftDialog = false
+                onShowMessage("Saved \"$saved\"")
+            }
+        )
     }
 }
 
@@ -450,7 +511,7 @@ private fun StitchCodeExportCard(
                 )
                 IconButton(
                     onClick = onCopy,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ContentCopy,

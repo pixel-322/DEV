@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -349,6 +350,7 @@ fun ChatLibraryScreen(
                         shadowElevation = 7.dp,
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(42.dp)
                             .testTag("library_new_chat_button")
                     ) {
@@ -438,6 +440,7 @@ fun ChatLibraryScreen(
                                     shadowElevation = if (selected) 5.dp else 2.dp,
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .height(34.dp)
                                         .testTag("library_search_scope_${scope.name.lowercase()}")
                                 ) {
@@ -466,6 +469,7 @@ fun ChatLibraryScreen(
                                 shadowElevation = 6.dp,
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .height(34.dp)
                                     .testTag("library_smart_match_button")
                             ) {
@@ -893,6 +897,7 @@ private fun LibraryEmptyState(
                         shadowElevation = 8.dp,
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(44.dp)
                             .testTag("library_empty_smart_match_button")
                     ) {

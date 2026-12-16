@@ -1308,3 +1308,269 @@ body {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* Qwen2.5 WebGPU / Wasm Telemetry Dashboard */
+.neural-live-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--blue-soft);
+  background: rgba(41, 121, 255, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.neural-live-chip:hover {
+  border-color: var(--blue-soft);
+  background: rgba(41, 121, 255, 0.24);
+}
+
+.neural-metrics-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-elev);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.neural-metrics-btn:hover {
+  border-color: var(--blue-soft);
+  color: var(--blue-soft);
+}
+
+.metrics-modal-card {
+  max-width: 680px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.metrics-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.metrics-backend-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.05em;
+  color: var(--blue-soft);
+  background: rgba(41, 121, 255, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.5);
+}
+
+.metrics-backend-badge.crimson {
+  color: var(--crimson-soft);
+  background: rgba(255, 23, 68, 0.16);
+  border-color: rgba(255, 77, 109, 0.55);
+}
+
+.metrics-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metrics-refresh-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.metrics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .metrics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.metric-kpi-card {
+  border-radius: 14px;
+  padding: 11px 12px;
+  background: var(--surface-dim);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metric-kpi-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.metric-kpi-val {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.metric-kpi-val.accent-blue {
+  color: var(--blue-soft);
+}
+
+.metric-kpi-val.accent-crimson {
+  color: var(--crimson-soft);
+}
+
+.metric-kpi-sub {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metrics-panel {
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--surface-dim);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.metrics-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.metrics-legend {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.metrics-chart-wrap {
+  width: 100%;
+  min-height: 128px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.metrics-empty-chart {
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+  padding: 20px 10px;
+}
+
+.res-meter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.res-meter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.res-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.res-meter-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.prob-fill.crimson-fill {
+  background: linear-gradient(90deg, var(--crimson), var(--crimson-soft));
+}
+
+.metrics-runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 165px;
+  overflow-y: auto;
+}
+
+.metric-run-row {
+  display: grid;
+  grid-template-columns: 74px 66px 1fr 78px 72px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-family: 'Source Code Pro', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--fg);
+}
+
+@media (max-width: 560px) {
+  .metric-run-row {
+    grid-template-columns: 62px 58px 1fr 68px;
+  }
+  .metric-run-row > :nth-child(4) {
+    display: none;
+  }
+}
+
+.metric-run-backend {
+  color: var(--blue-soft);
+  font-weight: 600;
+}
+
+.metric-run-speed {
+  color: var(--blue-soft);
+  text-align: right;
+  font-weight: 600;
+}
+
+.metric-run-ttft {
+  color: var(--crimson-soft);
+  text-align: right;
+}
+
+.metrics-footer-actions {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.metrics-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+

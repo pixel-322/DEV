@@ -49,11 +49,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +61,7 @@ import com.example.ai.AiModelEngine
 import com.example.data.local.ChatExportFormat
 import com.example.data.local.ChatExportPayload
 import com.example.data.local.HydrogenThinkingDepth
+import com.example.ui.components.DevBrandEmblem
 import com.example.ui.theme.LocalDevThemeExtras
 import com.example.ui.theme.ThemeMode
 import com.example.viewmodel.ChatViewModel
@@ -568,14 +566,10 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.dev_elephant_emblem),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.dp, extras.borderHairline, RoundedCornerShape(6.dp))
+                    DevBrandEmblem(
+                        size = 24.dp,
+                        cornerRadius = 6.dp,
+                        contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(

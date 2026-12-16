@@ -28,6 +28,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -271,7 +272,7 @@ internal fun RealTimeColorPanel(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("color_role_${role.name.lowercase()}")
                     ) {
                         Row(
@@ -311,6 +312,7 @@ internal fun RealTimeColorPanel(
                     val selected = currentHex.equals(hex, ignoreCase = true)
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(swatchColor)
@@ -417,7 +419,9 @@ internal fun RealTimeSurfacePanel(
                                 if (isMatch) 1.5.dp else 1.dp,
                                 if (isMatch) MaterialTheme.colorScheme.primary else extras.borderHairline
                             ),
-                            modifier = Modifier.testTag("surface_tone_${preset.id}")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("surface_tone_${preset.id}")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -510,6 +514,7 @@ internal fun RealTimeSurfacePanel(
                             ),
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .height(42.dp)
                                 .testTag("surface_role_${role.name.lowercase()}")
                         ) {
@@ -866,7 +871,6 @@ private fun SliderRow(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
                 .testTag(testTag)
         )
     }
@@ -887,7 +891,9 @@ internal fun StudioSelectablePill(
         depth = if (selected) 3.dp else 2.dp,
         shadowElevation = if (selected) 7.dp else 3.dp,
         contentAlignment = Alignment.Center,
-        modifier = modifier.height(44.dp)
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(44.dp)
     ) {
         Text(
             text = label,

@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,6 +164,7 @@ fun ThemeStudioScreen(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(38.dp)
                             .testTag("open_css_import_button")
                     ) {
@@ -189,7 +191,7 @@ fun ThemeStudioScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(48.dp)
                                 .testTag("discard_live_draft_button")
                         ) {
                             Icon(
@@ -205,7 +207,7 @@ fun ThemeStudioScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1.3f)
-                                .height(44.dp)
+                                .height(48.dp)
                                 .testTag("save_live_draft_button")
                         ) {
                             Icon(
@@ -248,6 +250,32 @@ fun ThemeStudioScreen(
         // Active Studio Tab Content
         when (activeTab) {
             StudioTab.COLORS -> {
+                item {
+                    GoogleStitchLiveThemePanel(
+                        tokens = extras.activeTokens,
+                        isDark = extras.isDark,
+                        isLiveDraftActive = isLiveDraftActive,
+                        surfaceContrast = surfaceContrast,
+                        onApplySignaturePreset = { preset ->
+                            themeViewModel.applyLiveStitchAccentPreset(preset, extras.isDark)
+                        },
+                        onUpdateObsidianBase = { hex ->
+                            themeViewModel.applyLiveObsidianBase(hex, extras.isDark)
+                        },
+                        onUpdateSurfaceContrast = { boost ->
+                            themeViewModel.updateLiveSurfaceContrast(boost, extras.isDark)
+                        },
+                        onUpdateColorRole = { role, hex ->
+                            themeViewModel.updateLiveColor(role, hex, extras.isDark)
+                        },
+                        onResetDraft = {
+                            themeViewModel.discardLiveDraft()
+                            onShowMessage("Reverted live theme changes")
+                        },
+                        onRequestSaveTheme = { showSaveDraftDialog = true }
+                    )
+                }
+
                 item {
                     RealTimeColorPanel(
                         tokens = extras.activeTokens,
@@ -561,7 +589,7 @@ private fun TokenExportCard(
                 IconButton(
                     onClick = { onCopyText(exportedCode) },
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("copy_theme_tokens_button")
                 ) {
                     Icon(
@@ -694,7 +722,7 @@ private fun ThemeGalleryCard(
             if (onDelete != null) {
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DeleteOutline,
@@ -709,7 +737,7 @@ private fun ThemeGalleryCard(
 }
 
 @Composable
-private fun SaveLiveThemeDialog(
+internal fun SaveLiveThemeDialog(
     initialName: String,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit

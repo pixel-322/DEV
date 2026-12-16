@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                             userEmail = currentUser?.email,
                             onSignOut = {
                                 scope.launch {
-                                    chatViewModel.stopGeneration()
+                                    chatViewModel.stopGeneration(savePartial = false)
                                     repository.clearLocalUserCache()
                                     GoogleSignInHelper.signOut(this@MainActivity)
                                 }

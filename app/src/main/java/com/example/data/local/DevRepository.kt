@@ -115,7 +115,8 @@ class DevRepository(
                     attachmentMimeType = msg.attachmentMimeType,
                     groundingSourcesJson = msg.groundingSourcesJson,
                     usedFallbackModel = msg.usedFallbackModel,
-                    updatedMessageCount = idx + 1
+                    updatedMessageCount = idx + 1,
+                    updateParentChat = idx == localMsgs.lastIndex
                 )
             }
         }
