@@ -37,15 +37,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -158,6 +162,7 @@ fun ChatScreen(
     val reasoningDomain by chatViewModel.reasoningDomain.collectAsStateWithLifecycle()
     val modelEngine by chatViewModel.modelEngine.collectAsStateWithLifecycle()
     val webSearchEnabled by chatViewModel.webSearchEnabled.collectAsStateWithLifecycle()
+    val offlineModeEnabled by chatViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
     val streamState by chatViewModel.streamState.collectAsStateWithLifecycle()
     val pendingAttachment by chatViewModel.pendingAttachment.collectAsStateWithLifecycle()
     val pendingDocument by chatViewModel.pendingDocument.collectAsStateWithLifecycle()
@@ -165,6 +170,8 @@ fun ChatScreen(
 
     val isBusy = streamState is ChatStreamState.Loading || streamState is ChatStreamState.Streaming
     val isOnline = rememberIsNetworkOnline(context)
+    val useOfflineEngine = !isOnline || offlineModeEnabled
+    var showEngineMenu by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<ChatExportPayload?>(null) }
 
@@ -388,36 +395,92 @@ fun ChatScreen(
                     )
                 }
 
-                // Free Gemini 4 Hydrogen status pill
-                Surface25D(
-                    shape = RoundedCornerShape(50),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    depth = 2.dp,
-                    shadowElevation = 5.dp,
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("model_engine_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                // Engine status pill (switch between Online Gemini 4 and Local Offline Engine)
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { showEngineMenu = true }
+                            )
+                            .testTag("model_engine_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isOnline) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.tertiary
+                        Surface25D(
+                            shape = RoundedCornerShape(50),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            depth = 2.dp,
+                            shadowElevation = 5.dp,
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (!useOfflineEngine) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.tertiary
+                                        )
                                 )
+                                Text(
+                                    text = if (useOfflineEngine) "Local Offline" else modelEngine.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = "Select engine mode",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showEngineMenu,
+                        onDismissRequest = { showEngineMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(modelEngine.label) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Cloud,
+                                    contentDescription = null
+                                )
+                            },
+                            trailingIcon = if (!offlineModeEnabled) {
+                                { Icon(imageVector = Icons.Filled.Check, contentDescription = null) }
+                            } else null,
+                            onClick = {
+                                chatViewModel.setOfflineMode(false)
+                                showEngineMenu = false
+                            }
                         )
-                        Text(
-                            text = modelEngine.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        DropdownMenuItem(
+                            text = { Text("Local Offline Engine") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudOff,
+                                    contentDescription = null
+                                )
+                            },
+                            trailingIcon = if (offlineModeEnabled) {
+                                { Icon(imageVector = Icons.Filled.Check, contentDescription = null) }
+                            } else null,
+                            onClick = {
+                                chatViewModel.setOfflineMode(true)
+                                showEngineMenu = false
+                            }
                         )
                     }
                 }
@@ -479,7 +542,7 @@ fun ChatScreen(
                 }
             }
 
-            AnimatedVisibility(visible = !isOnline, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible = useOfflineEngine, enter = fadeIn(), exit = fadeOut()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -501,7 +564,11 @@ fun ChatScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Offline — local math, matrix, quantum circuits & exports work without internet.",
+                            text = if (!isOnline) {
+                                "Offline — local math, algebra, logic, quantum circuits & docs run on-device."
+                            } else {
+                                "Local Offline Engine active — exact deterministic solvers without cloud calls."
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -513,7 +580,7 @@ fun ChatScreen(
             if (messages.isEmpty() && !isBusy && streamState !is ChatStreamState.Error) {
                 ObsidianEmptyHero(
                     onSelectStarter = { starter ->
-                        if (!isOnline) {
+                        if (useOfflineEngine) {
                             chatViewModel.solveOfflineLocally(
                                 overridePrompt = starter.prompt,
                                 overrideDomain = starter.domain
@@ -558,14 +625,38 @@ fun ChatScreen(
                         }
                         is ChatStreamState.Error -> {
                             item(key = "stream_error") {
+                                val hasRetryPayload = !state.retryPrompt.isNullOrBlank() ||
+                                    state.retryAttachment != null ||
+                                    state.retryDocument != null
                                 ChatErrorBanner(
                                     message = state.message,
-                                    canRetry = !state.retryPrompt.isNullOrBlank(),
+                                    canRetry = hasRetryPayload,
                                     onRetry = {
                                         val prompt = state.retryPrompt
+                                        val att = state.retryAttachment
+                                        val doc = state.retryDocument
                                         chatViewModel.dismissError()
-                                        if (!prompt.isNullOrBlank()) chatViewModel.sendMessage(overridePrompt = prompt)
+                                        if (hasRetryPayload) {
+                                            chatViewModel.sendMessage(
+                                                overridePrompt = prompt,
+                                                overrideAttachment = att,
+                                                overrideDocument = doc
+                                            )
+                                        }
                                     },
+                                    onSolveOffline = if (hasRetryPayload) {
+                                        {
+                                            val prompt = state.retryPrompt
+                                            val att = state.retryAttachment
+                                            val doc = state.retryDocument
+                                            chatViewModel.dismissError()
+                                            chatViewModel.solveOfflineLocally(
+                                                overridePrompt = prompt,
+                                                overrideAttachment = att,
+                                                overrideDocument = doc
+                                            )
+                                        }
+                                    } else null,
                                     onDismiss = chatViewModel::dismissError
                                 )
                             }
@@ -605,7 +696,7 @@ fun ChatScreen(
                 onStartVoiceInput = { requestVoiceDictation() },
                 isBusy = isBusy,
                 onSend = {
-                    if (!isOnline) {
+                    if (useOfflineEngine) {
                         chatViewModel.solveOfflineLocally()
                     } else {
                         chatViewModel.sendMessage()

@@ -168,7 +168,14 @@ object DocumentLoaderUtil {
                         sharedStrings.add(text)
                     }
                 }
-                val sheets = entries.filterKeys { it.startsWith("xl/worksheets/sheet") }.toSortedMap()
+                val sheets = entries.filterKeys { it.startsWith("xl/worksheets/sheet") }
+                    .toList()
+                    .sortedBy { (k, _) ->
+                        k.substringAfter("sheet").substringBefore(".xml").toIntOrNull() ?: Int.MAX_VALUE
+                    }
+                val sharedStringAttrRegex = Regex("""\bt\s*=\s*["']s["']""")
+                val valRegex = Regex("<v>(.*?)</v>", RegexOption.DOT_MATCHES_ALL)
+                val inlineTextRegex = Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
                 sheets.forEach { (sheetPath, sheetXml) ->
                     result.appendLine("--- ${sheetPath.substringAfterLast('/').removeSuffix(".xml")} ---")
                     Regex("<row[^>]*>(.*?)</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).forEach { rowMatch ->
@@ -177,11 +184,11 @@ object DocumentLoaderUtil {
                             .mapNotNull { cellMatch ->
                                 val attrs = cellMatch.groupValues[1]
                                 val body = cellMatch.groupValues[2]
-                                val valMatch = Regex("<v>(.*?)</v>").find(body)?.groupValues?.get(1)
-                                    ?: Regex("<t[^>]*>(.*?)</t>").find(body)?.groupValues?.get(1)
+                                val valMatch = valRegex.find(body)?.groupValues?.get(1)
+                                    ?: inlineTextRegex.find(body)?.groupValues?.get(1)
                                     ?: return@mapNotNull null
-                                if (attrs.contains("t=\"s\"")) {
-                                    val idx = valMatch.toIntOrNull()
+                                if (sharedStringAttrRegex.containsMatchIn(attrs)) {
+                                    val idx = valMatch.trim().toIntOrNull()
                                     if (idx != null && idx in sharedStrings.indices) sharedStrings[idx] else valMatch
                                 } else {
                                     decodeXmlEntities(valMatch)

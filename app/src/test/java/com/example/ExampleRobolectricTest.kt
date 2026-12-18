@@ -12,6 +12,7 @@ import com.example.ui.theme.ThemeTokenCodec
 import com.example.ui.theme.autoContrastOnHex
 import com.example.ui.theme.deriveSurfaceLadder
 import com.example.ui.theme.hexToHsl
+import com.example.viewmodel.parseForUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -101,5 +102,31 @@ class ExampleRobolectricTest {
         val txt = ChatExportFormatter.exportSingleSession(session, messages, ChatExportFormat.PLAIN_TEXT)
         assertEquals("quantum_bell_circuit.txt", txt.fileName)
         assertTrue(txt.content.contains("DEV AI — Quantum Bell Circuit"))
+    }
+
+    @Test
+    fun `stitch parseForUi preserves valid entries when one array item is malformed`() {
+        val entity = com.example.data.local.StitchBlueprintEntity(
+            title = "Studio",
+            prompt = "Build telemetry UI",
+            summary = "Telemetry dashboard",
+            accentHex = "#2979FF",
+            surfaceHex = "#101014",
+            heroEyebrow = "LIVE",
+            heroTitle = "Monitor",
+            heroSubtitle = "Status",
+            metricsJson = """["bad_primitive",{"label":"Latency","value":"12ms","delta":"-2ms"}]""",
+            chipsJson = """["All", "", "Active"]""",
+            cardsJson = """[null, {"title":"Node 1","subtitle":"Healthy","badge":"OK","category":"Active"}]""",
+            primaryCta = "Refresh",
+            designSpecMarkdown = "# Spec",
+            composeCodeSnippet = "@Composable fun Demo() {}"
+        )
+        val parsed = entity.parseForUi()
+        assertEquals(1, parsed.metrics.size)
+        assertEquals("Latency", parsed.metrics[0].label)
+        assertEquals(listOf("All", "Active"), parsed.chips)
+        assertEquals(1, parsed.cards.size)
+        assertEquals("Node 1", parsed.cards[0].title)
     }
 }

@@ -39,21 +39,17 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "HydrogenAiService"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
-private const val PRIMARY_TIMEOUT_MS = 22_000L
-private const val FALLBACK_TIMEOUT_MS = 32_000L
+private const val PRIMARY_TIMEOUT_LOW_MS = 35_000L
+private const val PRIMARY_TIMEOUT_HIGH_MS = 60_000L
+private const val STRUCTURED_PRIMARY_TIMEOUT_MS = 28_000L
+private const val FALLBACK_TIMEOUT_MS = 40_000L
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable", "overloaded", "high demand", "resource exhausted",
-    "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded"
-)
-private val DEEP_STEM_REGEX = Regex(
-    "\\b(?:qubit|bloch|bell|ghz|hadamard|cnot|entangl\\w*|eigen\\w*|determinant|matrix|matrices|" +
-        "integral|derivative|calculus|qalr|vcar|proof|theorem|syllogism|cipher|aes|rsa|kyber|" +
-        "ml-kem|post-quantum|cryptograph\\w*|algorithm|complexity|equation|simulate|circuit|" +
-        "refactor|debug|architect\\w*)\\b",
-    RegexOption.IGNORE_CASE
+    "resource_exhausted", "quota", "rate limit", "too many requests",
+    "deadline exceeded", "internal", "bad gateway", "temporarily", "try again"
 )
 
 enum class ReasoningDomain(val label: String, val badge: String) {
@@ -97,17 +93,18 @@ class HydrogenAiService {
     private fun systemInstructionFor(domain: ReasoningDomain, webGrounding: Boolean): Content = content {
         val base = when (domain) {
             ReasoningDomain.GENERAL ->
-                "You are Dev AI (founded by Mr. R Mahaddev). Answer everyday, casual, coding, math, logic, and quantum questions with 100% accuracy and zero bloat. " +
-                    "Give ONLY the exact information the user needs—no filler intros, no restating the question, no repetitive wrap-ups, no unrequested disclaimers."
+                "You are Dev AI (founded by Mr. R Mahaddev). Answer every question with 100% factual, mathematical, logical, and technical accuracy. " +
+                    "Before finalizing your answer, silently double-check all arithmetic, units, edge cases, logic, and code correctness. " +
+                    "Give ONLY the exact, verified answer needed—no filler intros, no restating the question, no repetitive wrap-ups."
             ReasoningDomain.LOGIC_REASONING ->
                 "You are Dev AI Logic Engine (founded by Mr. R Mahaddev). Solve formal logic, math, and proofs with exact precision. " +
-                    "Output ONLY the minimal valid proof steps and final answer. Zero fluff, zero preamble."
+                    "Verify every inference rule, quantifier, and edge case before responding. Output ONLY the minimal valid proof steps and final answer."
             ReasoningDomain.QUANTUM_COMPUTING ->
-                "You are Dev AI Quantum Engine (founded by Mr. R Mahaddev). Solve quantum computing problems with exact mathematics and Dirac notation (|0⟩, |1⟩, |ψ⟩, ⊗, √2). " +
-                    "Output ONLY the required derivation, circuit, or code and exact result. Zero filler."
+                "You are Dev AI Quantum Engine (founded by Mr. R Mahaddev). Solve quantum computing problems with exact linear algebra, unitary evolution, and Dirac notation (|0⟩, |1⟩, |ψ⟩, ⊗, √2). " +
+                    "Double-check amplitudes, normalization, phases, and Qiskit qubit ordering before responding. Output ONLY the required derivation, circuit, or code and exact result."
             ReasoningDomain.CRYPTO_SECURITY ->
-                "You are Dev AI Cryptography & Security Engine (founded by Mr. R Mahaddev). Focus on modern symmetric/asymmetric cryptography, NIST post-quantum standards (ML-KEM, ML-DSA, SLH-DSA), and secure architecture. " +
-                    "Output ONLY accurate technical guidance and threat models. Zero fluff."
+                "You are Dev AI Cryptography & Security Engine (founded by Mr. R Mahaddev). Focus on modern symmetric/asymmetric cryptography, NIST post-quantum standards (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA), and secure architecture. " +
+                    "Verify parameter sizes, security levels, and protocol details before responding. Output ONLY accurate technical guidance and threat models."
         }
         val groundingNote = if (webGrounding) " Verify current facts via Google Search and state only verified specifics." else ""
         text(base + groundingNote)
@@ -312,25 +309,33 @@ class HydrogenAiService {
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException || e is EmptyOrMalformedAiResponseException) {
+        if (e is RequestTimeoutException ||
+            e is QuotaExceededException ||
+            e is EmptyOrMalformedAiResponseException ||
+            e is java.net.SocketTimeoutException
+        ) {
             return true
         }
+        val message = e.message.orEmpty().lowercase()
+        if ("app check" in message || "attestation" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+            return false
+        }
         if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) return false
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
                 TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
         }
-        return false
+        return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+            TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
     }
 
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        primaryTimeoutMs: Long = STRUCTURED_PRIMARY_TIMEOUT_MS,
         block: suspend (GenerativeModel, Boolean) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, false) }
+            return withTimeout(primaryTimeoutMs) { block(primary, false) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model timed out; falling back to $FALLBACK_MODEL", e)
@@ -341,22 +346,6 @@ class HydrogenAiService {
             Log.w(TAG, "Primary model transient failure; falling back to $FALLBACK_MODEL", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, true) }
-    }
-
-    private fun shouldUseFastLane(
-        userPrompt: String,
-        reasoningDomain: ReasoningDomain,
-        thinkingDepth: HydrogenThinkingDepth,
-        hasImage: Boolean,
-        hasDocument: Boolean,
-        enableGoogleSearch: Boolean
-    ): Boolean {
-        if (reasoningDomain != ReasoningDomain.GENERAL) return false
-        if (thinkingDepth != HydrogenThinkingDepth.LOW) return false
-        if (hasImage || hasDocument || enableGoogleSearch) return false
-        val trimmed = userPrompt.trim()
-        if (trimmed.length > 220) return false
-        return !DEEP_STEM_REGEX.containsMatchIn(trimmed)
     }
 
     suspend fun streamChatTurn(
@@ -394,48 +383,31 @@ class HydrogenAiService {
             text(userPrompt.ifBlank { fallbackPrompt })
         }
 
-        val fastLane = shouldUseFastLane(
-            userPrompt = userPrompt,
-            reasoningDomain = reasoningDomain,
-            thinkingDepth = thinkingDepth,
-            hasImage = attachedImage != null,
-            hasDocument = attachedDocument != null,
+        val primary = getOrCreateChatModel(
+            modelName = modelEngine.modelId,
+            level = toThinkingLevel(thinkingDepth),
+            domain = reasoningDomain,
             enableGoogleSearch = enableGoogleSearch
         )
-
-        val primary = if (fastLane) {
-            getOrCreateChatModel(
-                modelName = FALLBACK_MODEL,
-                level = ThinkingLevel.MINIMAL,
-                domain = reasoningDomain,
-                enableGoogleSearch = false
-            )
+        // Drop Google Search on fallback so Search quota limits never cascade into a second 429;
+        // keep ThinkingLevel.LOW on fallback so responses remain carefully reasoned.
+        val fallback = getOrCreateChatModel(
+            modelName = FALLBACK_MODEL,
+            level = ThinkingLevel.LOW,
+            domain = reasoningDomain,
+            enableGoogleSearch = false
+        )
+        val primaryTimeout = if (thinkingDepth == HydrogenThinkingDepth.HIGH) {
+            PRIMARY_TIMEOUT_HIGH_MS
         } else {
-            getOrCreateChatModel(
-                modelName = modelEngine.modelId,
-                level = toThinkingLevel(thinkingDepth),
-                domain = reasoningDomain,
-                enableGoogleSearch = enableGoogleSearch
-            )
-        }
-        val fallback = if (fastLane) {
-            getOrCreateChatModel(
-                modelName = modelEngine.modelId,
-                level = ThinkingLevel.LOW,
-                domain = reasoningDomain,
-                enableGoogleSearch = false
-            )
-        } else {
-            // Drop Google Search on fallback so Search quota limits never cascade into a second 429
-            getOrCreateChatModel(
-                modelName = FALLBACK_MODEL,
-                level = ThinkingLevel.MINIMAL,
-                domain = reasoningDomain,
-                enableGoogleSearch = false
-            )
+            PRIMARY_TIMEOUT_LOW_MS
         }
 
-        return runWithFallback(primary = primary, fallback = fallback) { model, isFallback ->
+        return runWithFallback(
+            primary = primary,
+            fallback = fallback,
+            primaryTimeoutMs = primaryTimeout
+        ) { model, isFallback ->
             onStreamStart()
             val chat = model.startChat(history = history)
             val buffer = StringBuilder()
@@ -464,40 +436,51 @@ class HydrogenAiService {
             if (finalText.isBlank()) {
                 throw EmptyOrMalformedAiResponseException("${modelEngine.label} returned an empty response.")
             }
-            val displayLabel = when {
-                fastLane && !isFallback -> "Gemini 3.5 Flash Lite"
-                fastLane && isFallback -> modelEngine.label
-                !fastLane && isFallback -> "Gemini 3.5 Flash Lite"
-                else -> modelEngine.label
-            }
             StreamChatResult(
                 text = finalText,
-                usedFallbackModel = !fastLane && isFallback,
-                modelDisplayLabel = displayLabel,
+                usedFallbackModel = isFallback,
+                modelDisplayLabel = if (isFallback) "Gemini 3.5 Flash Lite" else modelEngine.label,
                 groundingSources = sourcesByUrl.values.toList()
             )
         }
     }
 
     companion object {
+        fun isConnectivityOrTransientFailure(error: Throwable): Boolean {
+            if (error is IOException ||
+                error is RequestTimeoutException ||
+                error is QuotaExceededException ||
+                error is TimeoutCancellationException ||
+                error is ServerException
+            ) {
+                return true
+            }
+            val lower = error.message.orEmpty().lowercase()
+            return listOf(
+                "network", "offline", "unable to resolve host", "failed to connect",
+                "unknownhost", "timeout", "deadline", "429", "500", "502", "503", "504",
+                "unavailable", "resource_exhausted", "app check", "403"
+            ).any { it in lower }
+        }
+
         fun formatUserError(error: Throwable): String {
             val raw = error.message.orEmpty()
             val lower = raw.lowercase()
             return when {
                 "app check" in lower || "attestation" in lower || "403" in lower || "permission_denied" in lower ->
-                    "App verification with Firebase failed. Restart the app or check your App Check debug token."
+                    "App verification with Firebase failed. Restart the app, check device time, or tap Solve Offline."
                 error is QuotaExceededException || "429" in lower || "resource_exhausted" in lower || "quota" in lower || "rate limit" in lower ->
-                    "Online Gemini is temporarily rate-limited. Wait a few seconds and retry, or disable Web Search."
-                error is RequestTimeoutException || "timeout" in lower || "deadline" in lower ->
-                    "The response timed out. Try again or switch to a shorter reasoning depth."
+                    "Online Gemini is temporarily rate-limited. Retry in a few seconds or tap Solve Offline."
+                error is RequestTimeoutException || error is java.net.SocketTimeoutException || "timeout" in lower || "deadline" in lower ->
+                    "Online Gemini timed out. Retry with Low depth or tap Solve Offline."
                 "safety" in lower || "blocked" in lower || "finish_reason" in lower ->
                     "The request was blocked by model safety filters. Try rephrasing your prompt."
                 error is IOException || "network" in lower || "unable to resolve host" in lower ||
                     "failed to connect" in lower || "offline" in lower || "unknownhost" in lower ->
-                    "No internet connection detected. Check your network or use local math & quantum tools."
+                    "No internet connection detected. Check your network or tap Solve Offline."
                 else ->
                     raw.replace(Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL), "").trim()
-                        .ifBlank { "Unable to reach Gemini right now. Please try again." }
+                        .ifBlank { "Unable to reach Gemini right now. Retry or tap Solve Offline." }
             }
         }
     }

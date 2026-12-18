@@ -91,6 +91,7 @@ fun SettingsScreen(
 
     val modelEngine by chatViewModel.modelEngine.collectAsStateWithLifecycle()
     val thinkingDepth by chatViewModel.thinkingDepth.collectAsStateWithLifecycle()
+    val offlineModeEnabled by chatViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
     val activeTheme by themeViewModel.activeTheme.collectAsStateWithLifecycle()
     val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
 
@@ -269,6 +270,39 @@ fun SettingsScreen(
                                 checkedTrackColor = MaterialTheme.colorScheme.primary
                             ),
                             modifier = Modifier.testTag("settings_deep_think_switch")
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = extras.borderHairline.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(vertical = 14.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Local Offline Engine",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Run exact on-device math, logic, quantum circuits & docs without cloud",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = offlineModeEnabled,
+                            onCheckedChange = { enabled -> chatViewModel.setOfflineMode(enabled) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("settings_offline_mode_switch")
                         )
                     }
                 }

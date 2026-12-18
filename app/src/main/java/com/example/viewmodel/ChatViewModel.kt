@@ -45,7 +45,12 @@ sealed interface ChatStreamState {
     data object Idle : ChatStreamState
     data object Loading : ChatStreamState
     data class Streaming(val text: String) : ChatStreamState
-    data class Error(val message: String, val retryPrompt: String?) : ChatStreamState
+    data class Error(
+        val message: String,
+        val retryPrompt: String?,
+        val retryAttachment: PendingAttachment? = null,
+        val retryDocument: PreparedDocument? = null
+    ) : ChatStreamState
 }
 
 data class PendingAttachment(
@@ -116,6 +121,9 @@ class ChatViewModel(
 
     private val _webSearchEnabled = MutableStateFlow(false)
     val webSearchEnabled: StateFlow<Boolean> = _webSearchEnabled.asStateFlow()
+
+    private val _offlineModeEnabled = MutableStateFlow(false)
+    val offlineModeEnabled: StateFlow<Boolean> = _offlineModeEnabled.asStateFlow()
 
     private val _streamState = MutableStateFlow<ChatStreamState>(ChatStreamState.Idle)
     val streamState: StateFlow<ChatStreamState> = _streamState.asStateFlow()
@@ -266,6 +274,14 @@ class ChatViewModel(
         _webSearchEnabled.value = !_webSearchEnabled.value
     }
 
+    fun setOfflineMode(enabled: Boolean) {
+        _offlineModeEnabled.value = enabled
+    }
+
+    fun toggleOfflineMode() {
+        _offlineModeEnabled.value = !_offlineModeEnabled.value
+    }
+
     fun openSearchResult(result: ChatSearchResult) {
         stopGeneration(savePartial = true)
         _activeSessionId.value = result.summary.id
@@ -378,12 +394,14 @@ class ChatViewModel(
 
     fun sendMessage(
         overridePrompt: String? = null,
-        overrideDomain: ReasoningDomain? = null
+        overrideDomain: ReasoningDomain? = null,
+        overrideAttachment: PendingAttachment? = null,
+        overrideDocument: PreparedDocument? = null
     ) {
         if (overrideDomain != null) setReasoningDomain(overrideDomain)
         val rawPrompt = (overridePrompt ?: _inputText.value).trim()
-        val attachment = _pendingAttachment.value
-        val document = _pendingDocument.value
+        val attachment = overrideAttachment ?: _pendingAttachment.value
+        val document = overrideDocument ?: _pendingDocument.value
         if (rawPrompt.isBlank() && attachment == null && document == null) return
         if (_streamState.value is ChatStreamState.Loading || _streamState.value is ChatStreamState.Streaming) return
 
@@ -393,7 +411,9 @@ class ChatViewModel(
                 else -> "Analyze this image."
             }
         }
-        _inputText.value = ""
+        if (overridePrompt == null) {
+            _inputText.value = ""
+        }
         _pendingAttachment.value = null
         _pendingDocument.value = null
 
@@ -421,12 +441,10 @@ class ChatViewModel(
                 }
 
                 val lastValid = priorMessages.lastOrNull { !it.isError && it.content.isNotBlank() }
-                val isRetryingUnansweredPrompt = attachment == null &&
-                    document == null &&
-                    lastValid != null &&
+                val isRetryingUnansweredPrompt = lastValid != null &&
                     lastValid.role == "user" &&
-                    lastValid.imageUri == null &&
-                    lastValid.attachmentName == null &&
+                    lastValid.imageUri == attachment?.persistedPath &&
+                    lastValid.attachmentName == document?.displayName &&
                     lastValid.content.trim() == effectivePrompt
 
                 if (!isRetryingUnansweredPrompt) {
@@ -469,14 +487,18 @@ class ChatViewModel(
                 } else {
                     _streamState.value = ChatStreamState.Error(
                         message = "${engine.label} returned an empty response.",
-                        retryPrompt = effectivePrompt
+                        retryPrompt = effectivePrompt,
+                        retryAttachment = attachment,
+                        retryDocument = document
                     )
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Chat streaming timed out", e)
                 _streamState.value = ChatStreamState.Error(
                     message = "Generation timed out. Try again or use Low depth.",
-                    retryPrompt = effectivePrompt
+                    retryPrompt = effectivePrompt,
+                    retryAttachment = attachment,
+                    retryDocument = document
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -484,7 +506,9 @@ class ChatViewModel(
                 Log.e(TAG, "Gemini chat failed", e)
                 _streamState.value = ChatStreamState.Error(
                     message = HydrogenAiService.formatUserError(e),
-                    retryPrompt = effectivePrompt
+                    retryPrompt = effectivePrompt,
+                    retryAttachment = attachment,
+                    retryDocument = document
                 )
             }
         }
@@ -492,14 +516,29 @@ class ChatViewModel(
 
     fun solveOfflineLocally(
         overridePrompt: String? = null,
-        overrideDomain: ReasoningDomain? = null
+        overrideDomain: ReasoningDomain? = null,
+        overrideAttachment: PendingAttachment? = null,
+        overrideDocument: PreparedDocument? = null
     ) {
         if (overrideDomain != null) setReasoningDomain(overrideDomain)
-        val effectivePrompt = (overridePrompt ?: _inputText.value).trim()
-        if (effectivePrompt.isBlank()) return
+        val rawPrompt = (overridePrompt ?: _inputText.value).trim()
+        val document = overrideDocument ?: _pendingDocument.value
+        val attachment = overrideAttachment ?: _pendingAttachment.value
+        if (rawPrompt.isBlank() && document == null && attachment == null) return
         if (_streamState.value is ChatStreamState.Loading || _streamState.value is ChatStreamState.Streaming) return
 
-        _inputText.value = ""
+        val effectivePrompt = rawPrompt.ifBlank {
+            when {
+                document != null -> "Local inspect: ${document.displayName}"
+                else -> "Analyze this image."
+            }
+        }
+        if (overridePrompt == null) {
+            _inputText.value = ""
+        }
+        _pendingDocument.value = null
+        _pendingAttachment.value = null
+
         activeGenerationJob = viewModelScope.launch {
             _streamState.value = ChatStreamState.Loading
             try {
@@ -507,7 +546,7 @@ class ChatViewModel(
                 var sessionId = _activeSessionId.value
                 if (sessionId == null) {
                     sessionId = repository.createSession(
-                        title = effectivePrompt.replace("\n", " ").take(42),
+                        title = (document?.displayName ?: effectivePrompt).replace("\n", " ").take(42),
                         thinkingDepth = depth
                     )
                     _activeSessionId.value = sessionId
@@ -515,23 +554,52 @@ class ChatViewModel(
                     repository.renameSession(sessionId, effectivePrompt.replace("\n", " ").take(42))
                 }
 
-                repository.addMessage(
-                    ChatMessageEntity(
-                        sessionId = sessionId,
-                        role = "user",
-                        content = effectivePrompt
-                    )
-                )
+                val priorMessages = repository.getMessagesSnapshot(sessionId)
+                val lastValid = priorMessages.lastOrNull { !it.isError && it.content.isNotBlank() }
+                val isRetryingUnansweredPrompt = lastValid != null &&
+                    lastValid.role == "user" &&
+                    lastValid.imageUri == attachment?.persistedPath &&
+                    lastValid.attachmentName == document?.displayName &&
+                    lastValid.content.trim() == effectivePrompt
 
-                val solved = withContext(Dispatchers.Default) {
-                    LocalComputeEngine.solve(effectivePrompt)
+                if (!isRetryingUnansweredPrompt) {
+                    repository.addMessage(
+                        ChatMessageEntity(
+                            sessionId = sessionId,
+                            role = "user",
+                            content = effectivePrompt,
+                            imageUri = attachment?.persistedPath,
+                            attachmentName = document?.displayName,
+                            attachmentMimeType = document?.mimeType
+                        )
+                    )
+                }
+
+                val responseMarkdown = withContext(Dispatchers.Default) {
+                    when {
+                        document != null && !document.extractedText.isNullOrBlank() -> {
+                            val snippet = document.extractedText.trim().take(1200)
+                            val localNote = if (rawPrompt.isNotBlank()) {
+                                val solved = LocalComputeEngine.solve(rawPrompt)
+                                "${solved.markdownResponse}\n\n---\n"
+                            } else ""
+                            "${localNote}### Offline Document Preview: `${document.displayName}`\n```text\n$snippet\n```"
+                        }
+                        attachment != null -> {
+                            val textPart = if (rawPrompt.isNotBlank()) {
+                                "${LocalComputeEngine.solve(rawPrompt).markdownResponse}\n\n---\n"
+                            } else ""
+                            "${textPart}### Offline Mode — Image Notice\nOn-device Local Offline Engine runs deterministic math, algebra, logic, quantum circuits, conversions, and document previews, and does not perform visual image recognition. Switch to **Online Gemini** from the top selector to analyze images visually."
+                        }
+                        else -> LocalComputeEngine.solve(effectivePrompt).markdownResponse
+                    }
                 }
 
                 repository.addMessage(
                     ChatMessageEntity(
                         sessionId = sessionId,
                         role = "model",
-                        content = solved.markdownResponse,
+                        content = responseMarkdown,
                         usedFallbackModel = true
                     )
                 )

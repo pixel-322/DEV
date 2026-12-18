@@ -59,8 +59,8 @@ sealed interface StitchGenState {
 fun StitchBlueprintEntity.parseForUi(): ParsedStitchBlueprint {
     val metrics = runCatching {
         val arr = JSONArray(metricsJson)
-        (0 until arr.length()).map { i ->
-            val obj = arr.getJSONObject(i)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
             StitchMetricItem(
                 label = obj.optString("label", "Metric"),
                 value = obj.optString("value", "--"),
@@ -71,13 +71,13 @@ fun StitchBlueprintEntity.parseForUi(): ParsedStitchBlueprint {
 
     val chips = runCatching {
         val arr = JSONArray(chipsJson)
-        (0 until arr.length()).map { arr.getString(it) }
+        (0 until arr.length()).mapNotNull { i -> arr.optString(i, "").takeIf { it.isNotBlank() } }
     }.getOrDefault(emptyList())
 
     val cards = runCatching {
         val arr = JSONArray(cardsJson)
-        (0 until arr.length()).map { i ->
-            val obj = arr.getJSONObject(i)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
             StitchCardItem(
                 title = obj.optString("title", "Component"),
                 subtitle = obj.optString("subtitle", ""),

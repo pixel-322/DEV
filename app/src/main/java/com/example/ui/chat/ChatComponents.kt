@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -783,7 +784,8 @@ fun ChatErrorBanner(
     canRetry: Boolean,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSolveOffline: (() -> Unit)? = null
 ) {
     Surface25D(
         shape = RoundedCornerShape(16.dp),
@@ -825,6 +827,23 @@ fun ChatErrorBanner(
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
                 ) { Text("Dismiss") }
+                if (canRetry && onSolveOffline != null) {
+                    TextButton(
+                        onClick = onSolveOffline,
+                        modifier = Modifier.testTag("chat_solve_offline_button"),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CloudOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Solve Offline")
+                    }
+                }
                 if (canRetry) {
                     TextButton(
                         onClick = onRetry,
